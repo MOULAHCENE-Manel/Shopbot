@@ -1,13 +1,14 @@
 """Le graphe LangGraph de l'agent.
 
             ┌─────────┐
-  START ──▶ │  agent  │ ──(pas d'appel d'outil)──▶ END
+  START ──▶ │  agent  │ ──(pas d'appel d'outil)──────────────────────▶ END
             └─────────┘
-              │     ▲
-  appel d'outil│     │résultat
-              ▼     │
-            ┌─────────┐
-            │  tools  │   (ToolNode : exécute les outils demandés par le LLM)
+              │     ▲  │
+              │     │  └─(ajouter_au_panier)─▶ ┌──────────────┐
+  autre outil │     │                          │ confirmation │  ⏸ interrupt() : le graphe
+              ▼     │      ┌───────────────────└──────────────┘    attend le « Oui / Non » du client
+            ┌─────────┐    │
+            │  tools  │ ◀──┘   (ToolNode : exécute les outils demandés par le LLM)
             └─────────┘
 
 - La mémoire de conversation est gérée par un *checkpointer* : chaque client a son
@@ -25,13 +26,14 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, trim_messages
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.prebuilt import ToolNode
+from langgraph.types import interrupt
 
 from shopbot.config import settings
 from shopbot.prompts import SYSTEM_PROMPT
-from shopbot.tools import TOOLS
+from shopbot.tools import TOOLS, decrire_article
 
 log = logging.getLogger(__name__)
 NOMS_OUTILS = ", ".join(t.name for t in TOOLS)
@@ -42,6 +44,11 @@ def _outil_invalide(exc: Exception) -> bool:
     """Le fournisseur a refusé un appel d'outil mal formé (nom inventé, JSON cassé…)."""
     texte = str(exc).lower()
     return "tool call validation failed" in texte or "tool_use_failed" in texte
+
+
+class EtatShopBot(MessagesState):
+    # Réponse du client à la dernière demande de confirmation (True = « Oui, ajouter »).
+    confirmation: bool | None
 
 
 def _appels_depuis_la_question(messages: list) -> int:
@@ -69,7 +76,7 @@ def construire_graphe(
     # Mêmes outils déclarés, mais interdiction de les appeler : le modèle doit répondre.
     llm_doit_repondre = llm.bind_tools(TOOLS, tool_choice="none")
 
-    def agent(state: MessagesState) -> dict:
+    def agent(state: EtatShopBot) -> dict:
         historique = trim_messages(
             state["messages"],
             strategy="last",
@@ -93,7 +100,7 @@ def construire_graphe(
         # Le fournisseur refuse alors la requête : on rappelle les noms exacts et on réessaie.
         for tentative in range(1, MAX_TENTATIVES + 1):
             try:
-                return {"messages": [modele.invoke(messages)]}
+                return {"messages": [modele.invoke(messages)], "confirmation": None}
             except Exception as exc:
                 if not _outil_invalide(exc) or tentative == MAX_TENTATIVES:
                     raise
@@ -103,12 +110,40 @@ def construire_graphe(
                     f"{NOMS_OUTILS}. Utilise exactement l'un de ces noms, ou réponds directement."
                 )]
 
-    graphe = StateGraph(MessagesState)
+    def router(state: EtatShopBot) -> str:
+        appels = getattr(state["messages"][-1], "tool_calls", None) or []
+        if not appels:
+            return END
+        if any(a["name"] == "ajouter_au_panier" for a in appels):
+            return "confirmation"
+        return "tools"
+
+    def confirmation(state: EtatShopBot) -> dict:
+        """Human-in-the-loop : rien n'est écrit dans le panier sans le « Oui » du client.
+
+        interrupt() met le graphe en pause et sauvegarde son état (checkpointer). Quand le client
+        répond, on relance avec Command(resume=True/False) : ce nœud est rejoué depuis le début
+        et interrupt() renvoie alors la réponse du client.
+        """
+        appels = [a for a in state["messages"][-1].tool_calls if a["name"] == "ajouter_au_panier"]
+        articles = []
+        for a in appels:
+            article = decrire_article(a["args"].get("produit_id", -1), a["args"].get("quantite", 1))
+            if "erreur" not in article:
+                articles.append(article)
+        if not articles:   # rien de valide : l'outil renverra l'erreur au LLM, inutile de déranger le client
+            return {"confirmation": True}
+        reponse = interrupt({"type": "confirmation_panier", "articles": articles})
+        return {"confirmation": bool(reponse)}
+
+    graphe = StateGraph(EtatShopBot)
     graphe.add_node("agent", agent)
+    graphe.add_node("confirmation", confirmation)
     # handle_tool_errors : si le LLM envoie de mauvais arguments, l'erreur lui est renvoyée
     # comme résultat d'outil et il peut se corriger, au lieu de faire planter l'agent.
     graphe.add_node("tools", ToolNode(TOOLS, handle_tool_errors=True))
     graphe.add_edge(START, "agent")
-    graphe.add_conditional_edges("agent", tools_condition)  # -> "tools" ou END
+    graphe.add_conditional_edges("agent", router, ["tools", "confirmation", END])
+    graphe.add_edge("confirmation", "tools")
     graphe.add_edge("tools", "agent")
     return graphe.compile(checkpointer=checkpointer or InMemorySaver())

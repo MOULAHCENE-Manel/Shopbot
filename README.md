@@ -11,8 +11,8 @@ question quand il lui manque une info, et conseille 2 ou 3 modèles en expliquan
 Derrière, c'est un **agent LangGraph** qui interroge la vraie base de données de la boutique.
 Il n'invente aucun produit, aucun prix, aucun statut de commande.
 
-<p align="center"><img src="docs/demo.png" width="360" alt="Interface de chat de ShopBot"></p>
-<p align="center"><sub>L'interface web (réponse d'exemple). La case en bas affiche les outils appelés par l'agent.</sub></p>
+<p align="center"><img src="docs/demo.png" width="520" alt="Interface de chat de ShopBot : fiches produits, confirmation d'ajout au panier et panier"></p>
+<p align="center"><sub>L'interface web (scénario d'exemple) : fiches des produits cités par Léa, confirmation avant l'ajout au panier, panier.</sub></p>
 
 ## Exemple de conversation
 
@@ -26,12 +26,18 @@ Vous > Et en noir ?
        [🔧 chercher_produits {"type": "baskets", "couleur": "noir", "taille": 38, "prix_max": 80}]
 Léa  > En noir, j'ai la Retro 90 de Kesto à 59 €, en daim avec un look rétro.
 
+Vous > Je prends la Retro 90.
+       [🔧 ajouter_au_panier {"produit_id": 5}]
+       🛒 Ajouter au panier ? Retro 90 (Kesto) · noir · pointure 38 · 59,00 €   (o/n) > o
+Léa  > C'est fait, la Retro 90 est dans votre panier ! Pour finaliser, cliquez sur « Commander ».
+
 Vous > Où en est ma commande 1042 ?
 Léa  > Je regarde ça tout de suite. Vous pouvez me donner l'email utilisé pour la commande ?
 ```
 
 Le client dit « Et en noir ? » : l'agent garde la pointure et le budget déjà donnés. C'est la
-mémoire de conversation de LangGraph.
+mémoire de conversation de LangGraph. Et rien n'entre dans le panier sans le « oui » du client :
+le graphe se met en **pause** (`interrupt`) et attend sa réponse.
 
 ## 🧠 Architecture
 
@@ -47,14 +53,16 @@ flowchart LR
         direction LR
         S((START)) --> A[agent<br/>LLM + bind_tools]
         A -->|appel d'outil| T[tools<br/>ToolNode]
+        A -->|ajouter_au_panier| C[confirmation<br/>⏸ interrupt]
+        C -->|Oui / Non du client| T
         T -->|résultat| A
         A -->|réponse| E((END))
     end
 
     A <-.-> LLM[(LLM gratuit<br/>Groq · Gemini · Ollama)]
     G <-.->|historique par thread_id| M[(Checkpointer<br/>mémoire)]
-    T --> T1[chercher_produits] & T2[chercher_par_besoin] & T3[disponibilites] & T4[statut_commande]
-    T1 & T3 & T4 -->|SQL paramétré| DB[(SQLite)]
+    T --> T1[chercher_produits] & T2[chercher_par_besoin] & T3[disponibilites] & T4[statut_commande] & T5[ajouter_au_panier<br/>voir_panier]
+    T1 & T3 & T4 & T5 -->|SQL paramétré| DB[(SQLite)]
     T2 -->|TF-IDF + cosinus| DB
 ```
 
@@ -64,6 +72,8 @@ flowchart LR
 | `chercher_par_besoin(description, taille?, prix_max?)` | **vectorielle** (RAG) | « confortables pour marcher toute la journée » |
 | `disponibilites(nom_modele)` | SQL | « la Stan Classic existe en 39 ? » |
 | `statut_commande(numero_commande, email)` | SQL **sécurisé** | « où en est ma commande 1042 ? » |
+| `ajouter_au_panier(produit_id, quantite)` | écriture SQL, **après confirmation** | « je prends la Stan Classic en 38 » |
+| `voir_panier()` | SQL | « qu'est-ce que j'ai dans mon panier ? » |
 
 **Pourquoi pas tout en RAG ?** Une recherche par ressemblance ne garantit pas qu'une paire à
 95 € ne sortira pas pour « moins de 80 € ». Les chiffres (prix, pointure, numéro) se filtrent en
@@ -75,6 +85,8 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - Graphe explicite `StateGraph` (agent ⇄ tools), plutôt qu'une boîte noire toute faite.
 - Outils `@tool` avec schémas Pydantic : c'est ce que le LLM lit pour choisir.
 - Mémoire par client grâce à un checkpointer : chaque `thread_id` a sa conversation, sans mélange.
+- **Human-in-the-loop** : avant d'écrire dans le panier, un nœud `confirmation` appelle `interrupt()`. Le graphe se met en pause, l'état est sauvegardé, et il reprend avec `Command(resume=True/False)` quand le client clique.
+- Injection de dépendances dans les outils (`InjectedState`, `RunnableConfig`) : le panier est celui de la conversation, le LLM ne peut pas viser celui d'un autre client.
 - `trim_messages` raccourcit l'historique avant chaque appel : le coût est maîtrisé et on reste dans les limites du palier gratuit.
 - Streaming mot à mot (`stream_mode=["messages", "updates"]`) dans le terminal et le navigateur.
 - `init_chat_model` : on change de fournisseur de LLM avec **une seule variable**.
@@ -92,8 +104,8 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - Budget d'outils (4 séries de recherches par question, puis l'agent doit répondre) et `recursion_limit` en dernier recours : pas de boucle infinie, donc pas de facture infinie.
 
 **Qualité**
-- 44 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
-- Une évaluation du comportement en 13 scénarios avec le vrai LLM.
+- 59 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
+- Une évaluation du comportement en 14 scénarios avec le vrai LLM.
 - Ruff, CI GitHub Actions, Docker.
 
 ## 🚀 Démarrage
@@ -154,7 +166,7 @@ Les tests unitaires n'ont besoin ni de réseau ni de clé :
 pytest -v
 ```
 
-L'évaluation joue 13 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
+L'évaluation joue 14 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
 
 ```bash
 python -m shopbot.evaluate -v
@@ -176,7 +188,9 @@ modèle.
 |---|---|---|
 | `POST` | `/chat` | réponse complète en JSON |
 | `POST` | `/chat/stream` | réponse mot à mot (Server-Sent Events) |
-| `DELETE` | `/chat/{thread_id}` | efface une conversation |
+| `POST` | `/chat/confirmer` | réponse du client à une demande de confirmation (SSE) |
+| `GET` | `/panier/{thread_id}` | contenu du panier |
+| `DELETE` | `/chat/{thread_id}` | efface une conversation et son panier |
 | `GET` | `/health` | vérification de santé |
 
 ```bash
@@ -191,10 +205,10 @@ Documentation interactive : http://localhost:8000/docs
 ```
 shopbot/
 ├── shopbot/
-│   ├── graph.py        # le graphe LangGraph (agent ⇄ tools, mémoire, trim)
-│   ├── tools.py        # les 4 outils LangChain
+│   ├── graph.py        # le graphe LangGraph (agent ⇄ tools, confirmation, mémoire)
+│   ├── tools.py        # les 6 outils LangChain (recherche, commandes, panier)
 │   ├── prompts.py      # la persona de Léa et ses règles
-│   ├── agent.py        # façade : repondre(), stream(), astream()
+│   ├── agent.py        # façade : repondre(), confirmer(), stream()…
 │   ├── search.py       # recherche vectorielle TF-IDF (le « R » de RAG)
 │   ├── db.py           # schéma SQLite + catalogue de démo
 │   ├── api.py          # FastAPI + streaming SSE
@@ -202,7 +216,7 @@ shopbot/
 │   ├── evaluate.py     # évaluation avec le vrai LLM
 │   ├── config.py       # configuration par variables d'environnement
 │   └── static/index.html
-├── tests/              # 44 tests, avec un faux modèle LangChain
+├── tests/              # 59 tests, avec un faux modèle LangChain
 ├── docs/
 │   ├── ARCHITECTURE.md # les choix techniques expliqués
 │   └── MISSIONS.md     # le parcours d'apprentissage en 8 missions
@@ -218,7 +232,9 @@ shopbot/
 - [ ] PostgreSQL et checkpointer persistant (`langgraph-checkpoint-postgres`)
 - [ ] Vrais embeddings et base vectorielle (pgvector)
 - [ ] Traces LangSmith ou Langfuse : tokens et coût par conversation
-- [ ] Un nœud « humain dans la boucle » pour les retours et remboursements
+- [x] Panier avec confirmation du client (human-in-the-loop, `interrupt`)
+- [x] Fiches produits cliquables dans l'interface
+- [ ] Paiement et création de commande
 
 ## 📜 Licence
 

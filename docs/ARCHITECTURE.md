@@ -9,25 +9,73 @@ posera en entretien.
 stateDiagram-v2
     [*] --> agent
     agent --> tools: le LLM demande un outil
+    agent --> confirmation: le LLM veut ajouter au panier
+    confirmation --> tools: ⏸ interrupt, puis Oui / Non du client
     tools --> agent: résultat de l'outil
     agent --> [*]: le LLM répond au client
 ```
 
-- **État** : `MessagesState`, c'est-à-dire la liste des messages de la conversation. Chaque nœud
-  renvoie de nouveaux messages, que LangGraph *ajoute* à la liste.
+- **État** : `EtatShopBot`, qui étend `MessagesState` (la liste des messages de la conversation)
+  avec un champ `confirmation`. Chaque nœud renvoie de nouveaux messages, que LangGraph *ajoute*
+  à la liste.
 - **Nœud `agent`** : appelle le LLM avec le prompt système, l'historique raccourci et la
-  description des outils (`bind_tools`).
+  description des outils (`bind_tools`). Il applique aussi le budget d'outils.
+- **Nœud `confirmation`** : met le graphe en pause avant toute écriture dans le panier (voir plus bas).
 - **Nœud `tools`** : `ToolNode` exécute les appels d'outils demandés (plusieurs à la fois si
   besoin) et renvoie des `ToolMessage`.
-- **Arête conditionnelle** `tools_condition` : s'il y a des appels d'outils, on va vers `tools`,
-  sinon vers `END`.
+- **Arête conditionnelle** `router` : pas d'appel d'outil → `END` ; un `ajouter_au_panier` →
+  `confirmation` ; sinon → `tools`.
 
-**Pourquoi un `StateGraph` explicite plutôt que `create_react_agent` ?** Le résultat est le
-même pour l'instant, mais le graphe se voit et s'étend facilement. Par exemple : un nœud de
-validation avant la réponse, ou un nœud « humain dans la boucle » (`interrupt`) pour valider un
-remboursement.
+**Pourquoi un `StateGraph` explicite plutôt que `create_react_agent` ?** Parce qu'on a besoin
+d'étendre le graphe : le nœud `confirmation` n'aurait pas sa place dans un agent tout fait.
 
-## 2. Une question, pas à pas
+## 2. Human-in-the-loop : rien dans le panier sans le « oui » du client
+
+```mermaid
+sequenceDiagram
+    participant C as Client (navigateur)
+    participant A as API
+    participant G as Graphe
+    participant D as SQLite
+
+    C->>A: « Je prends la Stan Classic en 38 »
+    A->>G: invoke
+    G->>G: agent → tool_call ajouter_au_panier {produit_id: 1}
+    G->>G: confirmation → interrupt({articles}) ⏸
+    Note over G: état sauvegardé par le checkpointer
+    G-->>C: carte « Ajouter au panier ? » [Oui] [Non]
+    C->>A: POST /chat/confirmer {accepte: true}
+    A->>G: invoke(Command(resume=True))
+    G->>G: confirmation rejouée : interrupt() renvoie True
+    G->>D: INSERT INTO paniers …
+    G-->>C: « C'est dans votre panier ! »
+```
+
+Les points à savoir expliquer :
+
+- **`interrupt()`** lève une exception spéciale qui arrête le graphe. Le checkpointer sauvegarde
+  l'état, donc le graphe peut attendre le clic du client aussi longtemps qu'il faut.
+- **La reprise** se fait avec `Command(resume=valeur)`. Le nœud est **rejoué depuis le début**,
+  et cette fois `interrupt()` renvoie la valeur. Tout ce qui précède `interrupt()` doit donc
+  pouvoir être exécuté deux fois sans effet de bord (ici, on ne fait que lire le produit).
+- **La décision vient du client, pas du LLM** : elle est stockée dans l'état (`confirmation`) et
+  l'outil la lit grâce à `InjectedState`. Le LLM ne peut pas « confirmer à la place du client ».
+- **Le panier est celui de la conversation** : l'outil lit le `thread_id` via `RunnableConfig`.
+  Le LLM ne voit que `produit_id` et `quantite`.
+- **Vérifier avant de demander** : un produit inexistant ou en rupture ne déclenche pas de
+  confirmation. L'erreur est renvoyée au LLM, qui l'explique au client.
+- **Le client écrit au lieu de cliquer** : on considère que c'est non. Chaque appel d'outil en
+  attente reçoit un résultat, pour que l'historique reste valide pour le fournisseur du LLM.
+
+## 3. Les fiches produits
+
+Léa ne recopie plus de liens. Après chaque réponse, la façade (`agent.py`) relit les résultats
+des outils de ce tour et garde les produits **cités dans le texte de Léa**. L'API les envoie
+dans un événement `produits`, que l'interface affiche en fiches cliquables (« Voir »,
+« Je la veux »). Si un produit a été trouvé mais pas cité, il n'a pas de fiche : l'interface
+reste cohérente avec ce que dit Léa.
+
+## 4. Une question, pas à pas
 
 ```mermaid
 sequenceDiagram
@@ -39,7 +87,7 @@ sequenceDiagram
 
     C->>G: « Et en noir ? » (thread_id = sarah)
     G->>G: le checkpointer recharge l'historique de sarah
-    G->>L: prompt système + historique + schémas des 4 outils
+    G->>L: prompt système + historique + schémas des 6 outils
     L-->>G: tool_call chercher_produits {couleur: noir, taille: 38, prix_max: 80}
     G->>T: exécute l'outil
     T->>D: SELECT … WHERE stock > 0 AND couleur = ? AND taille = ? AND prix <= ?
@@ -54,7 +102,7 @@ sequenceDiagram
 Le LLM a compris que « Et en noir ? » réutilise la pointure 38 et le budget de 80 €, parce que
 le checkpointer lui a renvoyé tout l'historique.
 
-## 3. SQL ou vectoriel ?
+## 5. SQL ou vectoriel ?
 
 | | SQL | Vectoriel (RAG) |
 |---|---|---|
@@ -71,7 +119,7 @@ résultats sont déterministes, donc testables, et c'est largement suffisant pou
 `search.py` est isolé : on peut le remplacer par des embeddings et une base vectorielle sans
 toucher au graphe.
 
-## 4. Une conversation naturelle
+## 6. Une conversation naturelle
 
 Le « naturel » vient de trois endroits :
 
@@ -85,7 +133,7 @@ Le « naturel » vient de trois endroits :
 Le naturel se **mesure** : `evaluate.py` refuse les réponses de plus de 700 caractères, avec des
 titres, du gras ou des tableaux, ou qui parlent d'« outil ».
 
-## 5. Sécurité
+## 7. Sécurité
 
 | Risque | Parade | Où |
 |---|---|---|
@@ -98,6 +146,8 @@ titres, du gras ou des tableaux, ou qui parlent d'« outil ».
 | Recommander un produit en rupture | `stock > 0` dans le SQL, pas seulement dans le prompt | `tools.py`, testé |
 | LLM qui envoie de mauvais arguments | `ToolNode(handle_tool_errors=True)` | `graph.py`, testé |
 | Boucle infinie, facture infinie | budget d'outils (`tool_choice="none"` au-delà de 4 séries), outil qui dit ce qui existe au lieu de « réessaie », puis `recursion_limit` avec reprise propre | `graph.py`, `tools.py`, `agent.py` |
+| Ajouter au panier sans l'accord du client | nœud `confirmation` avec `interrupt`, décision lue dans l'état (`InjectedState`) et non fournie par le LLM | `graph.py`, `tools.py`, testé |
+| Écrire dans le panier d'un autre client | le panier vient du `thread_id` (`RunnableConfig`), invisible pour le LLM | `tools.py`, testé |
 | Clé API sur GitHub | `.env` dans `.gitignore` | `config.py` |
 
 **Principe clé** : tout ce qui est critique (sécurité, stock) est garanti par le **code**. Le
@@ -107,7 +157,7 @@ prompt améliore le comportement, mais on ne peut pas s'y fier à 100 %.
 serait connecté, et l'API injecterait son identité dans l'outil. Le LLM ne fournirait jamais
 lui-même l'identité.
 
-## 6. Tester un système qui contient un LLM
+## 8. Tester un système qui contient un LLM
 
 - **Tests unitaires** : `FakeLLM` (dans `tests/conftest.py`) hérite du faux modèle de LangChain
   et rejoue un scénario écrit à l'avance. On teste *notre* code : le graphe, la mémoire, le
@@ -116,7 +166,7 @@ lui-même l'identité.
 - **Évaluation** : 13 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
   mesure un score (objectif : au moins 80 %) et on compare les modèles entre eux.
 
-## 7. Ce qui changerait en production
+## 9. Ce qui changerait en production
 
 | Aujourd'hui | En production |
 |---|---|

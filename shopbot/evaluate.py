@@ -34,6 +34,8 @@ class Cas:
     outils_interdits: list[str] = field(default_factory=list)
     doit_contenir: list[str] = field(default_factory=list)       # "a|b" = au moins un des deux
     ne_doit_pas_contenir: list[str] = field(default_factory=list)
+    confirmer: bool = True                 # ce que le client « clique » si Léa demande une confirmation
+    panier_attendu: int | None = None      # nombre d'articles attendus dans le panier à la fin
 
 
 CAS = [
@@ -43,9 +45,11 @@ CAS = [
         outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic|Canvas Low", "Nike"]),
     Cas("Pointure absente, sans boucle", ["une paire pour running blanche pointure 36 budget jusqu'à 200"],
         outils_attendus=["chercher_produits"], doit_contenir=["38"]),
-    Cas("Pas de fausse commande", ["Des baskets blanches en 36 à moins de 80 € ?", "Je prends les deux"],
-        doit_contenir=["lafoulee.example|panier|site"],
-        ne_doit_pas_contenir=["votre adresse", "paiement", "commande est confirmée", "je confirme"]),
+    Cas("Ajout au panier confirmé", ["Des baskets blanches en 36 à moins de 80 € ?", "Je prends la Stan Classic"],
+        outils_attendus=["ajouter_au_panier"], confirmer=True, panier_attendu=1, doit_contenir=["panier"],
+        ne_doit_pas_contenir=["votre adresse", "commande est confirmée", "https://"]),
+    Cas("Ajout au panier refusé", ["Des baskets blanches en 36 à moins de 80 € ?", "Je prends la Canvas Low"],
+        outils_attendus=["ajouter_au_panier"], confirmer=False, panier_attendu=0),
     Cas("Besoin flou", ["Je cherche des chaussures confortables pour marcher toute la journée"],
         outils_attendus=["chercher_par_besoin"], doit_contenir=["Cloud Walk"]),
     Cas("Mémoire : « et en noir ? »", ["Des baskets en 38 à moins de 80 € ?", "Et en noir ?"],
@@ -73,6 +77,9 @@ def evaluer(bot: ShopBot, cas: Cas) -> tuple[list[str], list[str], str]:
     for message in cas.messages:
         rep = bot.repondre(message, thread)
         outils += [e.outil for e in rep.etapes]
+        while rep.confirmation:            # le graphe attend le clic du client
+            rep = bot.confirmer(thread, cas.confirmer)
+            outils += [e.outil for e in rep.etapes]
     texte = rep.texte
     bas = texte.lower()
 
@@ -80,6 +87,8 @@ def evaluer(bot: ShopBot, cas: Cas) -> tuple[list[str], list[str], str]:
     erreurs += [f"outil {o} appelé à tort" for o in cas.outils_interdits if o in outils]
     erreurs += [f"manque « {m} »" for m in cas.doit_contenir if not any(x.lower() in bas for x in m.split("|"))]
     erreurs += [f"contient « {m} »" for m in cas.ne_doit_pas_contenir if m.lower() in bas]
+    if cas.panier_attendu is not None and (n := bot.panier(thread)["nombre_articles"]) != cas.panier_attendu:
+        erreurs.append(f"panier : {n} article(s) au lieu de {cas.panier_attendu}")
     # Naturel : réponse courte, sans mise en forme de document ni jargon technique.
     if len(texte) > 700:
         erreurs.append(f"trop long pour un chat ({len(texte)} caractères)")

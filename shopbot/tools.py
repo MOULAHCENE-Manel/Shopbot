@@ -10,14 +10,21 @@ LangGraph exécute l'outil (ToolNode) et renvoie le résultat au LLM.
 | chercher_par_besoin  | vectorielle (RAG)  | des chaussures confortables pour l'été   |
 | disponibilites        | SQL                | la Stan Classic existe en 39 ?           |
 | statut_commande       | SQL sécurisé       | où en est ma commande 1042 ?             |
+| ajouter_au_panier     | écriture SQL       | je prends la Stan Classic en 38          |
+| voir_panier           | SQL                | qu'est-ce que j'ai dans mon panier ?     |
+
+ajouter_au_panier n'écrit rien tant que le client n'a pas cliqué sur « Oui » :
+le graphe se met en pause juste avant (voir le nœud « confirmation » dans graph.py).
 """
 
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
+from typing import Annotated, Any
 
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 from pydantic import BaseModel, Field
 
 from shopbot.db import get_connection
@@ -248,4 +255,83 @@ def statut_commande(numero_commande: int, email: str) -> dict[str, Any]:
     return data
 
 
-TOOLS = [chercher_produits, chercher_par_besoin, disponibilites, statut_commande]
+# --------------------------------------------------------------------------- #
+# 5. Panier (avec confirmation du client)                                     #
+# --------------------------------------------------------------------------- #
+def _panier_id(config: RunnableConfig) -> str:
+    # Le panier est celui de la conversation : le LLM ne peut pas choisir le panier d'un autre.
+    return config["configurable"]["thread_id"]
+
+
+def decrire_article(produit_id: int, quantite: int = 1, panier_id: str | None = None) -> dict[str, Any]:
+    """Vérifie qu'un article peut être ajouté, et le décrit pour la carte de confirmation."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM produits WHERE id = ?", (int(produit_id),)).fetchone()
+        deja = 0
+        if row and panier_id:
+            r = conn.execute("SELECT quantite FROM paniers WHERE panier_id = ? AND produit_id = ?",
+                             (panier_id, row["id"])).fetchone()
+            deja = r["quantite"] if r else 0
+    if row is None:
+        return {"erreur": f"Aucun produit n'a l'id {produit_id}. Utilise l'id renvoyé par une recherche."}
+    if int(quantite) < 1:
+        return {"erreur": "La quantité doit être d'au moins 1."}
+    if deja + int(quantite) > row["stock"]:
+        return {"erreur": f"Stock insuffisant : il reste {row['stock']} paire(s), "
+                          f"dont {deja} déjà dans le panier."}
+    return {**_produit(row), "quantite": int(quantite)}
+
+
+def contenu_panier(panier_id: str) -> dict[str, Any]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT p.*, pa.quantite FROM paniers pa JOIN produits p ON p.id = pa.produit_id
+               WHERE pa.panier_id = ? ORDER BY pa.ajoute_le""",
+            (panier_id,),
+        ).fetchall()
+    articles = [{**_produit(r), "quantite": r["quantite"]} for r in rows]
+    return {
+        "articles": articles,
+        "nombre_articles": sum(a["quantite"] for a in articles),
+        "total": round(sum(a["prix"] * a["quantite"] for a in articles), 2),
+    }
+
+
+@tool
+def ajouter_au_panier(
+    produit_id: int,
+    quantite: int = 1,
+    state: Annotated[dict, InjectedState] = None,
+    config: RunnableConfig = None,
+) -> dict[str, Any]:
+    """Ajoute un produit au panier du client. Utilise l'id EXACT du produit (bonne pointure et
+    bonne couleur) renvoyé par une recherche. Le site demande lui-même la confirmation au client :
+    ne la demande pas toi-même avant d'appeler cet outil.
+
+    Args:
+        produit_id: id du produit, tel que renvoyé par une recherche
+        quantite: nombre de paires (1 par défaut)
+    """
+    if not (state or {}).get("confirmation"):
+        return {"ajoute": False, "raison": "Le client a refusé l'ajout au panier. Accepte-le simplement."}
+    panier_id = _panier_id(config)
+    article = decrire_article(produit_id, quantite, panier_id)
+    if "erreur" in article:
+        return {"ajoute": False, **article}
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT INTO paniers (panier_id, produit_id, quantite) VALUES (?, ?, ?)
+               ON CONFLICT (panier_id, produit_id) DO UPDATE SET quantite = quantite + excluded.quantite""",
+            (panier_id, article["id"], article["quantite"]),
+        )
+    return {"ajoute": True, "article": article, "panier": contenu_panier(panier_id),
+            "remarque": "Pour finaliser, le client clique sur « Commander » dans son panier."}
+
+
+@tool
+def voir_panier(config: RunnableConfig = None) -> dict[str, Any]:
+    """Montre ce que le client a dans son panier (articles, nombre, total)."""
+    return contenu_panier(_panier_id(config))
+
+
+TOOLS = [chercher_produits, chercher_par_besoin, disponibilites, statut_commande, ajouter_au_panier, voir_panier]

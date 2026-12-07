@@ -1,10 +1,12 @@
 """API web :  uvicorn shopbot.api:app --reload
 
-GET  /              interface de chat
-POST /chat          réponse complète (JSON)
-POST /chat/stream   réponse mot à mot (Server-Sent Events)
-DELETE /chat/{id}   efface une conversation
-GET  /health        vérification de santé (Docker, cloud)
+GET  /                  interface de chat
+POST /chat              réponse complète (JSON)
+POST /chat/stream       réponse mot à mot (Server-Sent Events)
+POST /chat/confirmer    réponse du client à une demande de confirmation (SSE)
+GET  /panier/{id}       contenu du panier de la conversation
+DELETE /chat/{id}       efface une conversation
+GET  /health            vérification de santé (Docker, cloud)
 """
 
 from __future__ import annotations
@@ -34,6 +36,11 @@ class ChatRequest(BaseModel):
     thread_id: str | None = Field(None, max_length=64)
 
 
+class ConfirmationRequest(BaseModel):
+    thread_id: str = Field(..., min_length=1, max_length=64)
+    accepte: bool
+
+
 class EtapeOut(BaseModel):
     outil: str
     arguments: dict
@@ -43,6 +50,8 @@ class ChatResponse(BaseModel):
     thread_id: str
     reponse: str
     etapes: list[EtapeOut]
+    produits: list[dict] = []
+    confirmation: list[dict] | None = None
 
 
 @asynccontextmanager
@@ -86,6 +95,8 @@ def chat(req: ChatRequest) -> ChatResponse:
         thread_id=thread_id,
         reponse=rep.texte,
         etapes=[EtapeOut(outil=e.outil, arguments=e.arguments) for e in rep.etapes],
+        produits=rep.produits,
+        confirmation=rep.confirmation,
     )
 
 
@@ -93,15 +104,11 @@ def _sse(data: dict) -> str:
     return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-@app.post("/chat/stream")
-async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
-    bot = get_bot()
-    thread_id = req.thread_id or uuid.uuid4().hex
-
+def _flux(evenements, thread_id: str, request: Request) -> StreamingResponse:
     async def generer():
         yield _sse({"type": "debut", "thread_id": thread_id})
         try:
-            async for evt in bot.astream(req.message, thread_id):
+            async for evt in evenements:
                 if await request.is_disconnected():
                     break
                 yield _sse(evt)
@@ -111,6 +118,27 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
         yield _sse({"type": "fin"})
 
     return StreamingResponse(generer(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/chat/stream")
+async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
+    bot = get_bot()
+    thread_id = req.thread_id or uuid.uuid4().hex
+    return _flux(bot.astream(req.message, thread_id), thread_id, request)
+
+
+@app.post("/chat/confirmer")
+async def chat_confirmer(req: ConfirmationRequest, request: Request) -> StreamingResponse:
+    """Le client a cliqué sur « Oui, ajouter » ou « Non merci » : on reprend le graphe en pause."""
+    bot = get_bot()
+    if not bot.en_attente(req.thread_id):
+        raise HTTPException(409, "Aucune confirmation en attente pour cette conversation.")
+    return _flux(bot.astream_confirmation(req.thread_id, req.accepte), req.thread_id, request)
+
+
+@app.get("/panier/{thread_id}")
+def panier(thread_id: str) -> dict:
+    return ShopBot.panier(thread_id)
 
 
 @app.delete("/chat/{thread_id}", status_code=204)

@@ -11,7 +11,45 @@ from shopbot.agent import ShopBot
 from shopbot.config import settings
 from shopbot.db import init_db
 
-GRIS, RESET = "\033[90m", "\033[0m"
+GRIS, GRAS, RESET = "\033[90m", "\033[1m", "\033[0m"
+
+
+def euros(x: float) -> str:
+    return f"{x:,.2f} €".replace(",", " ").replace(".", ",")
+
+
+def article(a: dict) -> str:
+    return f"{a['nom']} ({a['marque']}) · {a['couleur']} · pointure {a['pointure']} · {euros(a['prix'])}"
+
+
+def afficher(evenements, debug: bool) -> list | None:
+    """Affiche un tour de réponse. Renvoie les articles à confirmer si le graphe est en pause."""
+    print("Léa  > ", end="", flush=True)
+    a_confirmer = None
+    for evt in evenements:
+        if evt["type"] == "texte":
+            print(evt["contenu"], end="", flush=True)
+        elif evt["type"] == "outil" and debug:
+            print(f"{GRIS}[🔧 {evt['nom']} {json.dumps(evt['arguments'], ensure_ascii=False)}]{RESET} ",
+                  end="", flush=True)
+        elif evt["type"] == "produits":
+            print()
+            for p in evt["produits"]:
+                print(f"       🏷  {article(p)}  {GRIS}{p['lien']}{RESET}", end="\n")
+        elif evt["type"] == "confirmation":
+            a_confirmer = evt["articles"]
+    print("\n")
+    return a_confirmer
+
+
+def demander_confirmation(articles: list) -> bool:
+    print(f"{GRAS}🛒 Ajouter au panier ?{RESET}")
+    for a in articles:
+        print(f"   • {article(a)} × {a['quantite']}")
+    try:
+        return input("   (o/n) > ").strip().lower() in {"o", "oui", "y", "yes"}
+    except (EOFError, KeyboardInterrupt):
+        return False
 
 
 def main() -> None:
@@ -30,7 +68,7 @@ def main() -> None:
 
     thread = uuid.uuid4().hex
     print(f"👟 La Foulée · Léa ({settings.llm_model})")
-    print(f"{GRIS}   'reset' pour recommencer, 'quit' pour sortir{RESET}\n")
+    print(f"{GRIS}   'panier' pour voir le panier, 'reset' pour recommencer, 'quit' pour sortir{RESET}\n")
 
     while True:
         try:
@@ -47,18 +85,24 @@ def main() -> None:
             print(f"{GRIS}(nouvelle conversation){RESET}\n")
             continue
 
-        print("Léa  > ", end="", flush=True)
-        try:
-            for evt in bot.stream(question, thread):
-                if evt["type"] == "texte":
-                    print(evt["contenu"], end="", flush=True)
-                elif evt["type"] == "outil" and args.debug:
-                    print(f"{GRIS}[🔧 {evt['nom']} {json.dumps(evt['arguments'], ensure_ascii=False)}]{RESET} ",
-                          end="", flush=True)
-        except Exception as exc:
-            print(f"\n⚠️  Erreur du LLM : {exc}")
-        print("\n")
+        if question.lower() == "panier":
+            panier = bot.panier(thread)
+            if not panier["articles"]:
+                print(f"{GRIS}(panier vide){RESET}\n")
+            for a in panier["articles"]:
+                print(f"   • {article(a)} × {a['quantite']}")
+            if panier["articles"]:
+                print(f"   {GRAS}Total : {euros(panier['total'])}{RESET}\n")
+            continue
 
+        try:
+            a_confirmer = afficher(bot.stream(question, thread), args.debug)
+            # Human-in-the-loop : le graphe attend la réponse du client.
+            while a_confirmer:
+                accepte = demander_confirmation(a_confirmer)
+                a_confirmer = afficher(bot.stream_confirmation(thread, accepte), args.debug)
+        except Exception as exc:
+            print(f"\n⚠️  Erreur du LLM : {exc}\n")
 
 if __name__ == "__main__":
     main()

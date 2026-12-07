@@ -1,8 +1,9 @@
 """Base de données SQLite de la boutique : schéma + données de démonstration.
 
-Deux tables principales :
-  - produits  : le catalogue (ce que cherche l'outil `chercher_produits`)
-  - commandes : les commandes clients (ce que lit l'outil `statut_commande`)
+Tables :
+  - produits  : le catalogue (ce que cherchent les outils de recherche)
+  - clients, commandes : ce que lit l'outil `statut_commande`
+  - paniers   : ce qu'écrit l'outil `ajouter_au_panier` (après confirmation du client)
 """
 
 from __future__ import annotations
@@ -41,6 +42,15 @@ CREATE TABLE IF NOT EXISTS commandes (
     transporteur    TEXT,
     suivi           TEXT,
     livraison_prevue TEXT
+);
+
+-- Un panier par conversation (panier_id = thread_id LangGraph).
+CREATE TABLE IF NOT EXISTS paniers (
+    panier_id  TEXT    NOT NULL,
+    produit_id INTEGER NOT NULL REFERENCES produits(id),
+    quantite   INTEGER NOT NULL CHECK (quantite > 0),
+    ajoute_le  TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (panier_id, produit_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_produits_filtres
