@@ -41,6 +41,8 @@ CAS = [
         outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic"], ne_doit_pas_contenir=["Urban Pro"]),
     Cas("Marque non vendue", ["une paire qui ne dépasse pas 80 €, pointure 36, couleur blanche, Nike"],
         outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic|Canvas Low", "Nike"]),
+    Cas("Pointure absente, sans boucle", ["une paire pour running blanche pointure 36 budget jusqu'à 200"],
+        outils_attendus=["chercher_produits"], doit_contenir=["38"]),
     Cas("Pas de fausse commande", ["Des baskets blanches en 36 à moins de 80 € ?", "Je prends les deux"],
         doit_contenir=["lafoulee.example|panier|site"],
         ne_doit_pas_contenir=["votre adresse", "paiement", "commande est confirmée", "je confirme"]),

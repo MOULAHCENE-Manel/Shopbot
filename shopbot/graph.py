@@ -22,7 +22,7 @@ import logging
 
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import SystemMessage, trim_messages
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, trim_messages
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
@@ -44,6 +44,17 @@ def _outil_invalide(exc: Exception) -> bool:
     return "tool call validation failed" in texte or "tool_use_failed" in texte
 
 
+def _appels_depuis_la_question(messages: list) -> int:
+    """Nombre de séries d'appels d'outils faites depuis le dernier message du client."""
+    n = 0
+    for m in reversed(messages):
+        if isinstance(m, HumanMessage):
+            break
+        if isinstance(m, AIMessage) and m.tool_calls:
+            n += 1
+    return n
+
+
 def creer_llm() -> BaseChatModel:
     """Le LLM vient de la config : « groq:… », « google_genai:… » ou « ollama:… »."""
     return init_chat_model(settings.llm_model, temperature=settings.llm_temperature, max_retries=2)
@@ -53,7 +64,10 @@ def construire_graphe(
     llm: BaseChatModel | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
-    llm_avec_outils = (llm or creer_llm()).bind_tools(TOOLS)
+    llm = llm or creer_llm()
+    llm_avec_outils = llm.bind_tools(TOOLS)
+    # Mêmes outils déclarés, mais interdiction de les appeler : le modèle doit répondre.
+    llm_doit_repondre = llm.bind_tools(TOOLS, tool_choice="none")
 
     def agent(state: MessagesState) -> dict:
         historique = trim_messages(
@@ -64,12 +78,22 @@ def construire_graphe(
             start_on="human",              # ne jamais commencer par un résultat d'outil orphelin
         )
         messages = [SystemMessage(SYSTEM_PROMPT), *historique]
+        modele = llm_avec_outils
+
+        # Budget d'outils : sans lui, un modèle qui ne trouve rien peut chercher en boucle.
+        if _appels_depuis_la_question(state["messages"]) >= settings.max_appels_outils:
+            log.warning("Budget d'outils atteint : l'agent doit répondre")
+            modele = llm_doit_repondre
+            messages.append(SystemMessage(
+                "Tu as assez cherché. Réponds maintenant au client avec ce que tu as trouvé, "
+                "sans appeler d'outil : dis honnêtement ce qui manque et propose l'option la plus proche."
+            ))
 
         # Les modèles se trompent parfois de nom d'outil (« research_semantique »…).
         # Le fournisseur refuse alors la requête : on rappelle les noms exacts et on réessaie.
         for tentative in range(1, MAX_TENTATIVES + 1):
             try:
-                return {"messages": [llm_avec_outils.invoke(messages)]}
+                return {"messages": [modele.invoke(messages)]}
             except Exception as exc:
                 if not _outil_invalide(exc) or tentative == MAX_TENTATIVES:
                     raise

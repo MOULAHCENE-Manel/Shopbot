@@ -9,11 +9,17 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.errors import GraphRecursionError
 
 from shopbot.config import settings
 from shopbot.graph import construire_graphe
 
 log = logging.getLogger(__name__)
+
+MESSAGE_SECOURS = (
+    "Je n'ai pas trouvé exactement ce que vous cherchez. Vous pouvez assouplir un critère, "
+    "par exemple la pointure, la couleur ou le budget ?"
+)
 
 
 def nettoyer(texte: str) -> str:
@@ -51,8 +57,10 @@ class ShopBot:
     # Réponse complète                                                    #
     # ------------------------------------------------------------------ #
     def repondre(self, message: str, thread_id: str = "defaut") -> Reponse:
-        etat = self.graphe.invoke(self._entree(message), self._config(thread_id))
-        messages = etat["messages"]
+        try:
+            messages = self.graphe.invoke(self._entree(message), self._config(thread_id))["messages"]
+        except GraphRecursionError:
+            messages = self._reparer(thread_id)
 
         # Les messages produits pour CETTE question sont ceux après le dernier message humain.
         debut = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
@@ -66,6 +74,24 @@ class ShopBot:
         for e in etapes:
             log.info("thread=%s outil=%s args=%s", thread_id, e.outil, e.arguments)
         return Reponse(texte=nettoyer(messages[-1].text).strip(), etapes=etapes)
+
+    def _reparer(self, thread_id: str) -> list:
+        """Dernier filet de sécurité quand la limite d'étapes est atteinte.
+
+        On termine proprement la conversation enregistrée : sinon elle finirait par un appel
+        d'outil sans résultat, et le fournisseur refuserait tous les messages suivants.
+        """
+        log.warning("thread=%s limite d'étapes atteinte", thread_id)
+        config = self._config(thread_id)
+        messages = self.graphe.get_state(config).values.get("messages", [])
+        correctif: list = []
+        if messages and isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
+            correctif += [
+                ToolMessage("Recherche interrompue.", tool_call_id=tc["id"]) for tc in messages[-1].tool_calls
+            ]
+        correctif.append(AIMessage(MESSAGE_SECOURS))
+        self.graphe.update_state(config, {"messages": correctif}, as_node="agent")
+        return self.graphe.get_state(config).values["messages"]
 
     # ------------------------------------------------------------------ #
     # Streaming : la réponse s'affiche mot à mot, comme quelqu'un qui tape #
@@ -83,17 +109,25 @@ class ShopBot:
                     yield {"type": "outil", "nom": tc["name"], "arguments": tc["args"]}
 
     def stream(self, message: str, thread_id: str = "defaut") -> Iterator[dict]:
-        for mode, data in self.graphe.stream(
-            self._entree(message), self._config(thread_id), stream_mode=["messages", "updates"]
-        ):
-            yield from self._evenements(mode, data)
+        try:
+            for mode, data in self.graphe.stream(
+                self._entree(message), self._config(thread_id), stream_mode=["messages", "updates"]
+            ):
+                yield from self._evenements(mode, data)
+        except GraphRecursionError:
+            self._reparer(thread_id)
+            yield {"type": "texte", "contenu": MESSAGE_SECOURS}
 
     async def astream(self, message: str, thread_id: str = "defaut") -> AsyncIterator[dict]:
-        async for mode, data in self.graphe.astream(
-            self._entree(message), self._config(thread_id), stream_mode=["messages", "updates"]
-        ):
-            for evt in self._evenements(mode, data):
-                yield evt
+        try:
+            async for mode, data in self.graphe.astream(
+                self._entree(message), self._config(thread_id), stream_mode=["messages", "updates"]
+            ):
+                for evt in self._evenements(mode, data):
+                    yield evt
+        except GraphRecursionError:
+            self._reparer(thread_id)
+            yield {"type": "texte", "contenu": MESSAGE_SECOURS}
 
     def oublier(self, thread_id: str) -> None:
         """Efface la conversation d'un client."""

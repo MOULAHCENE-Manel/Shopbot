@@ -1,4 +1,4 @@
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from shopbot.agent import ShopBot
 from shopbot.prompts import SYSTEM_PROMPT
@@ -129,3 +129,52 @@ def test_prompt_interdit_les_fausses_commandes():
     from shopbot.prompts import SYSTEM_PROMPT
 
     assert "ne peux PAS" in SYSTEM_PROMPT and "adresse" in SYSTEM_PROMPT and "panier" in SYSTEM_PROMPT
+
+
+def test_budget_d_outils_force_une_reponse(fake_llm, monkeypatch):
+    """Cas réel : le modèle relançait la même recherche en boucle jusqu'à la limite d'étapes."""
+    import shopbot.graph as g
+
+    monkeypatch.setattr(g, "settings", g.settings.__class__(max_appels_outils=2))
+    recherche = [("chercher_produits", {"type": "running", "taille": 36})]
+    llm = fake_llm(recherche, recherche, "On n'a pas de running en 36, le plus petit est le 38.")
+    rep = ShopBot(llm=llm).repondre("running blanc en 36")
+
+    assert len(rep.etapes) == 2
+    assert rep.texte.startswith("On n'a pas de running en 36")
+    consigne = llm.recus[-1][-1]
+    assert isinstance(consigne, SystemMessage) and "assez cherché" in consigne.content
+
+
+def test_limite_d_etapes_reponse_polie_et_conversation_reparee(fake_llm, monkeypatch):
+    import shopbot.agent as a
+    import shopbot.graph as g
+
+    monkeypatch.setattr(g, "settings", g.settings.__class__(max_appels_outils=99))
+    monkeypatch.setattr(a, "settings", a.settings.__class__(recursion_limit=3))
+    boucle = [("chercher_produits", {"taille": 36})]
+    llm = fake_llm(boucle, boucle, boucle, "Re-bonjour !")
+    bot = ShopBot(llm=llm)
+
+    rep = bot.repondre("running en 36", thread_id="t")
+    assert rep.texte == a.MESSAGE_SECOURS
+
+    # La conversation n'est pas cassée : chaque appel d'outil a son résultat.
+    messages = bot.graphe.get_state(bot._config("t")).values["messages"]
+    ids_appels = {tc["id"] for m in messages if isinstance(m, AIMessage) for tc in m.tool_calls}
+    ids_resultats = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    assert ids_appels == ids_resultats
+
+    monkeypatch.setattr(a, "settings", a.settings.__class__(recursion_limit=12))
+    assert bot.repondre("bonjour", thread_id="t").texte == "Re-bonjour !"
+
+
+def test_limite_d_etapes_en_streaming(fake_llm, monkeypatch):
+    import shopbot.agent as a
+    import shopbot.graph as g
+
+    monkeypatch.setattr(g, "settings", g.settings.__class__(max_appels_outils=99))
+    monkeypatch.setattr(a, "settings", a.settings.__class__(recursion_limit=3))
+    boucle = [("chercher_produits", {"taille": 36})]
+    evts = list(ShopBot(llm=fake_llm(boucle, boucle, boucle)).stream("running en 36"))
+    assert evts[-1] == {"type": "texte", "contenu": a.MESSAGE_SECOURS}

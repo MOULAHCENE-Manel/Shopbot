@@ -110,6 +110,7 @@ def chercher_produits(
         clauses.append("type = ?"); params.append(t)
     if m:
         clauses.append("marque = ?"); params.append(m)
+    proches_sql, proches_params = " AND ".join(clauses), list(params)   # même type et même marque
     if c := _canon(couleur, COULEURS):
         clauses.append("couleur = ?"); params.append(c)
     if taille is not None:
@@ -123,8 +124,23 @@ def chercher_produits(
         rows = conn.execute(sql, params).fetchall()
     resultat: dict[str, Any] = {"nombre_resultats": len(rows), "produits": [_produit(r) for r in rows]}
     if not rows:
-        remarques.append("Aucun produit ne correspond. Relance une recherche en assouplissant un critère "
-                         "(pointure voisine, autre couleur, budget un peu plus haut) pour proposer une alternative.")
+        # Plutôt que de laisser le LLM chercher à l'aveugle (et tourner en boucle),
+        # on lui dit directement ce qui existe : il peut répondre en une seule étape.
+        with get_connection() as conn:
+            proches = conn.execute(
+                f"SELECT * FROM produits WHERE {proches_sql} ORDER BY prix", proches_params
+            ).fetchall()
+        resultat["ce_qui_existe"] = {
+            "pointures": sorted({r["taille"] for r in proches}),
+            "couleurs": sorted({r["couleur"] for r in proches}),
+            "prix_min": min((r["prix"] for r in proches), default=None),
+            "exemples": [_produit(r) for r in proches[:3]],
+        }
+        remarques.append(
+            "Aucun produit ne correspond exactement. « ce_qui_existe » montre ce qu'on a pour ce type "
+            "(et cette marque). Ne relance PAS de recherche : explique au client ce qui manque "
+            "et propose l'option la plus proche parmi ces exemples."
+        )
     if remarques:
         resultat["remarque"] = " ".join(remarques)
     return resultat

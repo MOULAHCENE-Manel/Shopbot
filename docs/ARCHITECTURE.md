@@ -97,7 +97,7 @@ titres, du gras ou des tableaux, ou qui parlent d'« outil ».
 | Collecte inutile de données personnelles (adresse, paiement) | interdite dans le prompt, vérifiée par l'évaluation | `prompts.py`, `evaluate.py` |
 | Recommander un produit en rupture | `stock > 0` dans le SQL, pas seulement dans le prompt | `tools.py`, testé |
 | LLM qui envoie de mauvais arguments | `ToolNode(handle_tool_errors=True)` | `graph.py`, testé |
-| Boucle infinie, facture infinie | `recursion_limit` | `config.py` |
+| Boucle infinie, facture infinie | budget d'outils (`tool_choice="none"` au-delà de 4 séries), outil qui dit ce qui existe au lieu de « réessaie », puis `recursion_limit` avec reprise propre | `graph.py`, `tools.py`, `agent.py` |
 | Clé API sur GitHub | `.env` dans `.gitignore` | `config.py` |
 
 **Principe clé** : tout ce qui est critique (sécurité, stock) est garanti par le **code**. Le
@@ -113,7 +113,7 @@ lui-même l'identité.
   et rejoue un scénario écrit à l'avance. On teste *notre* code : le graphe, la mémoire, le
   raccourcissement de l'historique, le streaming, l'API. C'est rapide, gratuit et déterministe.
   Ces tests tournent en CI.
-- **Évaluation** : 12 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
+- **Évaluation** : 13 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
   mesure un score (objectif : au moins 80 %) et on compare les modèles entre eux.
 
 ## 7. Ce qui changerait en production

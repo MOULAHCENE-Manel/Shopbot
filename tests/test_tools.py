@@ -50,9 +50,16 @@ class TestChercherProduits:
         assert noms(r) == {"Stan Classic", "Canvas Low"}  # Cloud Walk 36 est en rupture
         assert "Nike" in r["remarque"]
 
-    def test_aucun_resultat_suggere_d_assouplir(self):
-        r = chercher_produits.invoke({"couleur": "rouge", "taille": 36})
-        assert r["nombre_resultats"] == 0 and "assouplissant" in r["remarque"]
+    def test_aucun_resultat_dit_ce_qui_existe(self):
+        # Le cas réel : running blanc en 36, budget 200 €. Le catalogue n'a pas de running en 36.
+        r = chercher_produits.invoke({"type": "running", "couleur": "blanc", "taille": 36, "prix_max": 200})
+        assert r["nombre_resultats"] == 0
+        existe = r["ce_qui_existe"]
+        assert existe["pointures"] == [38, 40, 41]
+        assert existe["couleurs"] == ["gris", "rouge"]
+        assert existe["prix_min"] == 119.0
+        assert all(e["type"] == "running" and e["en_stock"] for e in existe["exemples"])
+        assert "Ne relance PAS" in r["remarque"]
 
     def test_injection_sql_sans_effet(self):
         assert chercher_produits.invoke({"couleur": "blanc' OR '1'='1"})["nombre_resultats"] == 0

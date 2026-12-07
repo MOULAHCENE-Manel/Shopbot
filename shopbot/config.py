@@ -37,7 +37,10 @@ class Settings:
     db_path: str = field(default_factory=lambda: _env("SHOPBOT_DB", "data/shopbot.db"))
     # Nombre de messages gardés dans la fenêtre de contexte (coût et limites du palier gratuit).
     max_history: int = field(default_factory=lambda: int(_env("MAX_HISTORY_MESSAGES", "20")))
-    # Garde-fou LangGraph : nombre maximal d'étapes par question.
+    # Budget d'outils : au-delà de ce nombre de séries d'appels pour une question,
+    # l'agent doit répondre avec ce qu'il a trouvé.
+    max_appels_outils: int = field(default_factory=lambda: int(_env("MAX_APPELS_OUTILS", "4")))
+    # Dernier garde-fou LangGraph : nombre maximal d'étapes par question.
     recursion_limit: int = field(default_factory=lambda: int(_env("RECURSION_LIMIT", "12")))
     log_level: str = field(default_factory=lambda: _env("LOG_LEVEL", "INFO"))
 

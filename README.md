@@ -89,11 +89,11 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - Résistance à l'injection de prompt, vérifiée par l'évaluation.
 - Le filtre `stock > 0` est dans le SQL : un produit en rupture n'est jamais proposé.
 - `handle_tool_errors` : si le LLM envoie de mauvais arguments, l'erreur lui est renvoyée et il se corrige.
-- `recursion_limit` : pas de boucle infinie, donc pas de facture infinie.
+- Budget d'outils (4 séries de recherches par question, puis l'agent doit répondre) et `recursion_limit` en dernier recours : pas de boucle infinie, donc pas de facture infinie.
 
 **Qualité**
-- 41 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
-- Une évaluation du comportement en 12 scénarios avec le vrai LLM.
+- 44 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
+- Une évaluation du comportement en 13 scénarios avec le vrai LLM.
 - Ruff, CI GitHub Actions, Docker.
 
 ## 🚀 Démarrage
@@ -154,7 +154,7 @@ Les tests unitaires n'ont besoin ni de réseau ni de clé :
 pytest -v
 ```
 
-L'évaluation joue 12 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
+L'évaluation joue 13 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
 
 ```bash
 python -m shopbot.evaluate -v
@@ -202,7 +202,7 @@ shopbot/
 │   ├── evaluate.py     # évaluation avec le vrai LLM
 │   ├── config.py       # configuration par variables d'environnement
 │   └── static/index.html
-├── tests/              # 41 tests, avec un faux modèle LangChain
+├── tests/              # 44 tests, avec un faux modèle LangChain
 ├── docs/
 │   ├── ARCHITECTURE.md # les choix techniques expliqués
 │   └── MISSIONS.md     # le parcours d'apprentissage en 8 missions
