@@ -8,7 +8,7 @@ import logging
 import uuid
 
 from shopbot.agent import ShopBot
-from shopbot.config import settings
+from shopbot.config import settings, tracage_actif
 from shopbot.db import init_db
 
 GRIS, GRAS, RESET = "\033[90m", "\033[1m", "\033[0m"
@@ -68,6 +68,8 @@ def main() -> None:
 
     thread = uuid.uuid4().hex
     print(f"👟 La Foulée · Léa ({settings.llm_model})")
+    if tracage_actif():
+        print(f"{GRIS}   traces envoyées à LangSmith (smith.langchain.com){RESET}")
     print(f"{GRIS}   'panier' pour voir le panier, 'reset' pour recommencer, 'quit' pour sortir{RESET}\n")
 
     while True:

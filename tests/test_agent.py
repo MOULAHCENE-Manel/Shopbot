@@ -176,3 +176,9 @@ def test_limite_d_etapes_en_streaming(fake_llm, monkeypatch):
     boucle = [("chercher_produits", {"taille": 36})]
     evts = list(ShopBot(llm=fake_llm(boucle, boucle, boucle)).stream("running en 36"))
     assert evts[-1] == {"type": "texte", "contenu": a.MESSAGE_SECOURS}
+
+
+def test_metadonnees_langsmith(fake_llm):
+    config = ShopBot(llm=fake_llm("Bonjour"))._config("client-42")
+    assert config["metadata"]["thread_id"] == "client-42"
+    assert config["run_name"] == "Léa"

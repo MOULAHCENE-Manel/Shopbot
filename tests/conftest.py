@@ -3,6 +3,8 @@ import tempfile
 
 # Doit être défini avant l'import de shopbot.
 os.environ["SHOPBOT_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["EMBEDDINGS_MODEL"] = "tfidf"
+os.environ["LANGSMITH_TRACING"] = "false"
 
 import pytest  # noqa: E402
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel  # noqa: E402

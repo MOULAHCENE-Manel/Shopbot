@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,8 +24,9 @@ from pydantic import BaseModel, Field
 
 from shopbot import __version__
 from shopbot.agent import ShopBot
-from shopbot.config import settings
+from shopbot.config import settings, tracage_actif
 from shopbot.db import init_db
+from shopbot.tools import _index
 
 logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("shopbot.api")
@@ -57,6 +59,9 @@ class ChatResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    _index()  # charge le modèle d'embeddings au démarrage plutôt qu'au premier message
+    if tracage_actif():
+        log.info("Traces envoyées à LangSmith, projet « %s »", os.getenv("LANGSMITH_PROJECT", "default"))
     yield
 
 

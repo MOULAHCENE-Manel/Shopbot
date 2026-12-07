@@ -63,13 +63,13 @@ flowchart LR
     G <-.->|historique par thread_id| M[(Checkpointer<br/>mémoire)]
     T --> T1[chercher_produits] & T2[chercher_par_besoin] & T3[disponibilites] & T4[statut_commande] & T5[ajouter_au_panier<br/>voir_panier]
     T1 & T3 & T4 & T5 -->|SQL paramétré| DB[(SQLite)]
-    T2 -->|TF-IDF + cosinus| DB
+    T2 -->|embeddings + cosinus| DB
 ```
 
 | Outil LangChain (`@tool`) | Recherche | Exemple |
 |---|---|---|
 | `chercher_produits(type, marque, taille, prix_max, couleur)` | **SQL**, filtre exact | « baskets blanches, 38, moins de 80 € » |
-| `chercher_par_besoin(description, taille?, prix_max?)` | **vectorielle** (RAG) | « confortables pour marcher toute la journée » |
+| `chercher_par_besoin(description, taille?, prix_max?)` | **par le sens** (embeddings) | « confortables pour marcher toute la journée » |
 | `disponibilites(nom_modele)` | SQL | « la Stan Classic existe en 39 ? » |
 | `statut_commande(numero_commande, email)` | SQL **sécurisé** | « où en est ma commande 1042 ? » |
 | `ajouter_au_panier(produit_id, quantite)` | écriture SQL, **après confirmation** | « je prends la Stan Classic en 38 » |
@@ -89,7 +89,14 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - Injection de dépendances dans les outils (`InjectedState`, `RunnableConfig`) : le panier est celui de la conversation, le LLM ne peut pas viser celui d'un autre client.
 - `trim_messages` raccourcit l'historique avant chaque appel : le coût est maîtrisé et on reste dans les limites du palier gratuit.
 - Streaming mot à mot (`stream_mode=["messages", "updates"]`) dans le terminal et le navigateur.
-- `init_chat_model` : on change de fournisseur de LLM avec **une seule variable**.
+- `init_chat_model` et `init_embeddings` : on change de fournisseur de LLM ou d'embeddings avec **une seule variable**.
+
+**Recherche par le sens**
+- `chercher_par_besoin` compare des embeddings (modèle multilingue gratuit, exécuté en local) : « courir sous la pluie » trouve les chaussures de running et de trail *imperméables*, sans aucun mot en commun.
+- Si le modèle n'est pas installé, la recherche passe automatiquement sur TF-IDF : l'agent fonctionne toujours.
+
+**Observabilité**
+- Traçage LangSmith : chaque conversation est regroupée par `thread_id`, avec les appels d'outils, leurs arguments, la durée et les tokens de chaque étape.
 
 **Une conversation naturelle**
 - Une persona et des règles de style dans `prompts.py` : phrases courtes, pas de jargon technique, une question à la fois.
@@ -104,7 +111,7 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - Budget d'outils (4 séries de recherches par question, puis l'agent doit répondre) et `recursion_limit` en dernier recours : pas de boucle infinie, donc pas de facture infinie.
 
 **Qualité**
-- 59 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
+- 65 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
 - Une évaluation du comportement en 14 scénarios avec le vrai LLM.
 - Ruff, CI GitHub Actions, Docker.
 
@@ -129,8 +136,11 @@ python3 -m venv .venv && source .venv/bin/activate
 ```
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,embeddings]"
 ```
+
+L'extra `embeddings` installe le modèle de recherche par le sens (téléchargé une fois, environ 470 Mo).
+Sans lui, la recherche compare les mots.
 
 ```bash
 cp .env.example .env
@@ -157,6 +167,28 @@ Avec Docker :
 ```bash
 docker compose up --build
 ```
+
+### 4. Comparer la recherche par mots et par le sens
+
+```bash
+python -m shopbot.search "courir sous la pluie"
+```
+
+La recherche par mots ne trouve rien (aucun produit ne contient « courir » ni « pluie »).
+La recherche par le sens propose les chaussures de running et de trail imperméables.
+
+### 5. Voir ce que fait l'agent avec LangSmith
+
+1. Créer un compte gratuit sur https://smith.langchain.com, puis une clé dans Settings → API Keys.
+2. Dans `.env` :
+   ```
+   LANGSMITH_TRACING=true
+   LANGSMITH_API_KEY=la_clé
+   LANGSMITH_PROJECT=shopbot
+   ```
+3. Discuter avec Léa, puis ouvrir le projet `shopbot` sur LangSmith. Chaque message y apparaît sous forme d'arbre : appel au LLM, outil choisi, arguments, résultat, durée et tokens. L'onglet Threads regroupe les messages d'une même conversation.
+
+Aucune ligne de code à changer : LangGraph envoie les traces dès que ces variables existent.
 
 ## Tests et évaluation
 
@@ -209,7 +241,7 @@ shopbot/
 │   ├── tools.py        # les 6 outils LangChain (recherche, commandes, panier)
 │   ├── prompts.py      # la persona de Léa et ses règles
 │   ├── agent.py        # façade : repondre(), confirmer(), stream()…
-│   ├── search.py       # recherche vectorielle TF-IDF (le « R » de RAG)
+│   ├── search.py       # recherche par embeddings, repli TF-IDF (le « R » de RAG)
 │   ├── db.py           # schéma SQLite + catalogue de démo
 │   ├── api.py          # FastAPI + streaming SSE
 │   ├── cli.py          # chat dans le terminal
@@ -230,8 +262,9 @@ shopbot/
 - [x] Évaluation automatique (comportement, sécurité, naturel)
 - [ ] Déploiement cloud (Render, Cloud Run) pour tester depuis un téléphone
 - [ ] PostgreSQL et checkpointer persistant (`langgraph-checkpoint-postgres`)
-- [ ] Vrais embeddings et base vectorielle (pgvector)
-- [ ] Traces LangSmith ou Langfuse : tokens et coût par conversation
+- [x] Recherche par embeddings (modèle multilingue local)
+- [ ] Base vectorielle (pgvector) pour un grand catalogue
+- [x] Traçage LangSmith : outils, durée et tokens par conversation
 - [x] Panier avec confirmation du client (human-in-the-loop, `interrupt`)
 - [x] Fiches produits cliquables dans l'interface
 - [ ] Paiement et création de commande

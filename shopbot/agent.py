@@ -60,7 +60,14 @@ class ShopBot:
         self.graphe = construire_graphe(llm=llm, checkpointer=checkpointer)
 
     def _config(self, thread_id: str) -> dict:
-        return {"configurable": {"thread_id": thread_id}, "recursion_limit": settings.recursion_limit}
+        return {
+            "configurable": {"thread_id": thread_id},
+            "recursion_limit": settings.recursion_limit,
+            # Visible dans LangSmith : chaque conversation y est regroupée par thread_id.
+            "run_name": "Léa",
+            "metadata": {"thread_id": thread_id, "modele": settings.llm_model},
+            "tags": ["shopbot"],
+        }
 
     def _messages(self, thread_id: str) -> list:
         return self.graphe.get_state(self._config(thread_id)).values.get("messages", [])

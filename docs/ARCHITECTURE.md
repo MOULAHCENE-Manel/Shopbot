@@ -113,10 +113,25 @@ le checkpointer lui a renvoyé tout l'historique.
 `chercher_par_besoin`, la similarité sert à *classer*, mais la pointure, le prix et le stock
 restent filtrés exactement.
 
-**Pourquoi TF-IDF et pas des embeddings ?** Zéro dépendance et zéro clé API en plus. Les
-résultats sont déterministes, donc testables, et c'est largement suffisant pour 18 produits.
-`search.py` est isolé : on peut le remplacer par des embeddings et une base vectorielle sans
-toucher au graphe.
+**Embeddings.** Un modèle transforme chaque texte en vecteur qui représente son sens. Deux
+phrases qui disent la même chose avec des mots différents donnent des vecteurs proches.
+« courir sous la pluie » trouve donc les chaussures de running, dont le Trail Runner X décrit
+comme « imperméable », alors que TF-IDF, qui compare les mots, ne trouve rien.
+
+- Modèle : `paraphrase-multilingual-MiniLM-L12-v2`, gratuit, multilingue (le catalogue et les
+  clients parlent français), exécuté en local. Pas de clé API, pas de coût par requête.
+- Chargé avec `init_embeddings("huggingface:...")`, comme `init_chat_model` pour le LLM : on
+  passe à Ollama ou à un modèle payant en changeant `EMBEDDINGS_MODEL`.
+- Les vecteurs des produits sont calculés une fois, au démarrage. À chaque question, seul le
+  vecteur de la question est calculé, puis comparé par cosinus. Un seuil écarte les produits
+  sans rapport.
+- Pas de base vectorielle : pour une vingtaine de produits, une comparaison en mémoire suffit.
+  Au-delà de quelques milliers, on passerait à pgvector.
+
+**Repli sur TF-IDF.** Si le paquet n'est pas installé ou si le modèle ne se télécharge pas,
+`creer_index` journalise un avertissement et revient à TF-IDF. Les deux index ont la même
+méthode `search`, l'outil ne voit pas la différence. Les tests utilisent TF-IDF (déterministe)
+et un faux modèle d'embeddings qui vérifie la logique sans rien télécharger.
 
 ## 6. Une conversation naturelle
 
@@ -162,8 +177,12 @@ lui-même l'identité.
   et rejoue un scénario écrit à l'avance. On teste *notre* code : le graphe, la mémoire, le
   raccourcissement de l'historique, le streaming, l'API. C'est rapide, gratuit et déterministe.
   Ces tests tournent en CI.
-- **Évaluation** : 13 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
+- **Évaluation** : 14 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
   mesure un score (objectif : au moins 80 %) et on compare les modèles entre eux.
+- **Traçage** : avec LangSmith, chaque réponse devient un arbre consultable (appel au LLM,
+  outil choisi, arguments, résultat, durée, tokens). `ShopBot._config` ajoute le `thread_id`
+  dans les métadonnées : LangSmith regroupe ainsi les messages d'une même conversation. C'est
+  là qu'on comprend *pourquoi* Léa a mal répondu, avant de corriger le prompt ou un outil.
 
 ## 9. Ce qui changerait en production
 
@@ -171,6 +190,6 @@ lui-même l'identité.
 |---|---|
 | `InMemorySaver` (mémoire perdue au redémarrage) | `PostgresSaver` : mémoire persistante, partagée entre plusieurs instances |
 | SQLite | PostgreSQL managé, dans un réseau privé |
-| TF-IDF | embeddings et pgvector |
-| Logs dans la console | LangSmith ou Langfuse : traces, tokens, coût par conversation |
+| Vecteurs en mémoire | pgvector, mis à jour quand le catalogue change |
+| LangSmith en palier gratuit | alertes sur les erreurs et la latence, jeux de données d'évaluation dans LangSmith |
 | Palier gratuit Groq | modèle payant, ou plusieurs fournisseurs avec repli automatique (`with_fallbacks`) |

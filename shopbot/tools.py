@@ -10,8 +10,9 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 from pydantic import BaseModel, Field
 
+from shopbot.config import settings
 from shopbot.db import get_connection
-from shopbot.search import TfidfIndex, normalize
+from shopbot.search import EmbeddingIndex, TfidfIndex, creer_index, normalize
 
 BOUTIQUE_URL = "https://lafoulee.example"
 
@@ -132,11 +133,11 @@ def chercher_produits(
 
 
 @lru_cache(maxsize=1)
-def _index() -> tuple[TfidfIndex, dict[int, Any]]:
+def _index() -> tuple[TfidfIndex | EmbeddingIndex, dict[int, Any]]:
     with get_connection() as conn:
         rows = conn.execute("SELECT * FROM produits").fetchall()
-    docs = {r["id"]: f"{r['nom']} {r['type']} {r['couleur']} {r['description']}" for r in rows}
-    return TfidfIndex(docs), {r["id"]: r for r in rows}
+    docs = {r["id"]: f"{r['nom']}, {r['type']} {r['couleur']}. {r['description']}" for r in rows}
+    return creer_index(docs, settings.embeddings_model), {r["id"]: r for r in rows}
 
 
 @tool

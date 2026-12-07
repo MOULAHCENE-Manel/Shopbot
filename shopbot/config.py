@@ -41,7 +41,15 @@ class Settings:
     max_appels_outils: int = field(default_factory=lambda: int(_env("MAX_APPELS_OUTILS", "4")))
     # Nombre maximal d'étapes du graphe par question.
     recursion_limit: int = field(default_factory=lambda: int(_env("RECURSION_LIMIT", "12")))
+    # Modèle d'embeddings de chercher_par_besoin (« fournisseur:modèle »), ou « tfidf ».
+    embeddings_model: str = field(default_factory=lambda: _env(
+        "EMBEDDINGS_MODEL", "huggingface:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"))
     log_level: str = field(default_factory=lambda: _env("LOG_LEVEL", "INFO"))
 
 
 settings = Settings()
+
+
+def tracage_actif() -> bool:
+    """Vrai si les traces sont envoyées à LangSmith (LANGSMITH_TRACING=true dans .env)."""
+    return os.getenv("LANGSMITH_TRACING", "").lower() == "true" and bool(os.getenv("LANGSMITH_API_KEY"))
