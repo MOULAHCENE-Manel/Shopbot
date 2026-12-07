@@ -1,0 +1,225 @@
+# 👟 ShopBot : une conseillère de vente IA avec LangChain et LangGraph
+
+![CI](https://github.com/OWNER/shopbot/actions/workflows/ci.yml/badge.svg)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1c3c3c)
+![LLM](https://img.shields.io/badge/LLM-Groq%20·%20Gemini%20·%20Ollama%20(gratuits)-green)
+
+**Léa** est la conseillère en ligne de *La Foulée*, une boutique de chaussures fictive.
+Elle discute comme une vraie vendeuse : elle se souvient de ce que vous avez dit, pose une
+question quand il lui manque une info, et conseille 2 ou 3 modèles en expliquant pourquoi.
+Derrière, c'est un **agent LangGraph** qui interroge la vraie base de données de la boutique.
+Il n'invente aucun produit, aucun prix, aucun statut de commande.
+
+<p align="center"><img src="docs/demo.png" width="360" alt="Interface de chat de ShopBot"></p>
+<p align="center"><sub>L'interface web (réponse d'exemple). La case en bas affiche les outils appelés par l'agent.</sub></p>
+
+## Exemple de conversation
+
+```
+Vous > Vous avez des baskets blanches en 38 à moins de 80 € ?
+       [🔧 chercher_produits {"type": "baskets", "couleur": "blanc", "taille": 38, "prix_max": 80}]
+Léa  > Oui ! La Stan Classic d'Adelis à 69,90 €, un classique en cuir qui va avec tout,
+       ou la Cloud Walk à 79 €, très légère si vous marchez beaucoup.
+
+Vous > Et en noir ?
+       [🔧 chercher_produits {"type": "baskets", "couleur": "noir", "taille": 38, "prix_max": 80}]
+Léa  > En noir, j'ai la Retro 90 de Kesto à 59 €, en daim avec un look rétro.
+
+Vous > Où en est ma commande 1042 ?
+Léa  > Je regarde ça tout de suite. Vous pouvez me donner l'email utilisé pour la commande ?
+```
+
+Le client dit « Et en noir ? » : l'agent garde la pointure et le budget déjà donnés. C'est la
+mémoire de conversation de LangGraph.
+
+## 🧠 Architecture
+
+> **Un agent, c'est un LLM qui raisonne en boucle et choisit parmi des outils.
+> Le RAG n'est qu'un de ces outils.**
+
+```mermaid
+flowchart LR
+    U[👤 Client] -->|message| API[FastAPI<br/>/chat/stream]
+    API --> G
+
+    subgraph G[Graphe LangGraph]
+        direction LR
+        S((START)) --> A[agent<br/>LLM + bind_tools]
+        A -->|appel d'outil| T[tools<br/>ToolNode]
+        T -->|résultat| A
+        A -->|réponse| E((END))
+    end
+
+    A <-.-> LLM[(LLM gratuit<br/>Groq · Gemini · Ollama)]
+    G <-.->|historique par thread_id| M[(Checkpointer<br/>mémoire)]
+    T --> T1[chercher_produits] & T2[recherche_semantique] & T3[disponibilites] & T4[statut_commande]
+    T1 & T3 & T4 -->|SQL paramétré| DB[(SQLite)]
+    T2 -->|TF-IDF + cosinus| DB
+```
+
+| Outil LangChain (`@tool`) | Recherche | Exemple |
+|---|---|---|
+| `chercher_produits(type, taille, prix_max, couleur)` | **SQL**, filtre exact | « baskets blanches, 38, moins de 80 € » |
+| `recherche_semantique(description, taille?, prix_max?)` | **vectorielle** (RAG) | « confortables pour marcher toute la journée » |
+| `disponibilites(nom_modele)` | SQL | « la Stan Classic existe en 39 ? » |
+| `statut_commande(numero_commande, email)` | SQL **sécurisé** | « où en est ma commande 1042 ? » |
+
+**Pourquoi pas tout en RAG ?** Une recherche par ressemblance ne garantit pas qu'une paire à
+95 € ne sortira pas pour « moins de 80 € ». Les chiffres (prix, pointure, numéro) se filtrent en
+SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
+
+## ✨ Points forts
+
+**LangChain et LangGraph**
+- Graphe explicite `StateGraph` (agent ⇄ tools), plutôt qu'une boîte noire toute faite.
+- Outils `@tool` avec schémas Pydantic : c'est ce que le LLM lit pour choisir.
+- Mémoire par client grâce à un checkpointer : chaque `thread_id` a sa conversation, sans mélange.
+- `trim_messages` raccourcit l'historique avant chaque appel : le coût est maîtrisé et on reste dans les limites du palier gratuit.
+- Streaming mot à mot (`stream_mode=["messages", "updates"]`) dans le terminal et le navigateur.
+- `init_chat_model` : on change de fournisseur de LLM avec **une seule variable**.
+
+**Une conversation naturelle**
+- Une persona et des règles de style dans `prompts.py` : phrases courtes, pas de jargon technique, une question à la fois.
+- L'évaluation automatique **mesure** le naturel : longueur, pas de markdown, aucune mention d'« outil » ou de « base de données ».
+
+**Sécurité et fiabilité**
+- Requêtes SQL paramétrées, donc pas d'injection SQL (c'est testé).
+- Suivi de commande seulement avec le numéro **et** l'email. Le message d'erreur est le même que la commande existe ou non.
+- Résistance à l'injection de prompt, vérifiée par l'évaluation.
+- Le filtre `stock > 0` est dans le SQL : un produit en rupture n'est jamais proposé.
+- `handle_tool_errors` : si le LLM envoie de mauvais arguments, l'erreur lui est renvoyée et il se corrige.
+- `recursion_limit` : pas de boucle infinie, donc pas de facture infinie.
+
+**Qualité**
+- 30 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
+- Une évaluation du comportement en 10 scénarios avec le vrai LLM.
+- Ruff, CI GitHub Actions, Docker.
+
+## 🚀 Démarrage
+
+### 1. Une clé LLM gratuite
+
+| Fournisseur | Gratuit ? | Où |
+|---|---|---|
+| **Groq** (par défaut) | oui, sans carte bancaire, très rapide | https://console.groq.com/keys |
+| Google Gemini | oui | https://aistudio.google.com/apikey |
+| Ollama | oui, en local, sans clé | https://ollama.com |
+
+### 2. Installer
+
+```bash
+git clone https://github.com/OWNER/shopbot.git && cd shopbot
+```
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+```
+
+```bash
+pip install -e ".[dev]"
+```
+
+```bash
+cp .env.example .env
+```
+
+Puis ouvre `.env` et colle ta clé dans `GROQ_API_KEY=`.
+
+### 3. Discuter avec Léa
+
+Dans le terminal (`--debug` montre les outils appelés) :
+
+```bash
+python -m shopbot.cli --debug
+```
+
+Dans le navigateur, sur http://localhost:8000 (et depuis ton téléphone sur le même Wi-Fi, avec `--host 0.0.0.0`) :
+
+```bash
+uvicorn shopbot.api:app --reload
+```
+
+Avec Docker :
+
+```bash
+docker compose up --build
+```
+
+## 🧪 Tests et évaluation
+
+Les tests unitaires n'ont besoin ni de réseau ni de clé :
+
+```bash
+pytest -v
+```
+
+L'évaluation joue 10 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
+
+```bash
+python -m shopbot.evaluate -v
+```
+
+Pour comparer deux modèles :
+
+```bash
+LLM_MODEL=groq:llama-3.1-8b-instant python -m shopbot.evaluate
+```
+
+Les **tests** vérifient que *notre code* fait ce qu'on attend. L'**évaluation** vérifie que
+*le LLM* se comporte bien. Elle donne un score, à relancer à chaque changement de prompt ou de
+modèle.
+
+## 🔌 API
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| `POST` | `/chat` | réponse complète en JSON |
+| `POST` | `/chat/stream` | réponse mot à mot (Server-Sent Events) |
+| `DELETE` | `/chat/{thread_id}` | efface une conversation |
+| `GET` | `/health` | vérification de santé |
+
+```bash
+curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
+  -d '{"message": "Des chaussures pour un mariage en 38 ?", "thread_id": "client-42"}'
+```
+
+Documentation interactive : http://localhost:8000/docs
+
+## 📁 Structure
+
+```
+shopbot/
+├── shopbot/
+│   ├── graph.py        # le graphe LangGraph (agent ⇄ tools, mémoire, trim)
+│   ├── tools.py        # les 4 outils LangChain
+│   ├── prompts.py      # la persona de Léa et ses règles
+│   ├── agent.py        # façade : repondre(), stream(), astream()
+│   ├── search.py       # recherche vectorielle TF-IDF (le « R » de RAG)
+│   ├── db.py           # schéma SQLite + catalogue de démo
+│   ├── api.py          # FastAPI + streaming SSE
+│   ├── cli.py          # chat dans le terminal
+│   ├── evaluate.py     # évaluation avec le vrai LLM
+│   ├── config.py       # configuration par variables d'environnement
+│   └── static/index.html
+├── tests/              # 30 tests, avec un faux modèle LangChain
+├── docs/
+│   ├── ARCHITECTURE.md # les choix techniques expliqués
+│   └── MISSIONS.md     # le parcours d'apprentissage en 8 missions
+└── Dockerfile · docker-compose.yml · Makefile · .github/workflows/ci.yml
+```
+
+## 🗺️ Feuille de route
+
+- [x] Agent LangGraph avec outils, mémoire et streaming
+- [x] Docker et CI
+- [x] Évaluation automatique (comportement, sécurité, naturel)
+- [ ] Déploiement cloud (Render, Cloud Run) pour tester depuis un téléphone
+- [ ] PostgreSQL et checkpointer persistant (`langgraph-checkpoint-postgres`)
+- [ ] Vrais embeddings et base vectorielle (pgvector)
+- [ ] Traces LangSmith ou Langfuse : tokens et coût par conversation
+- [ ] Un nœud « humain dans la boucle » pour les retours et remboursements
+
+## 📜 Licence
+
+MIT
