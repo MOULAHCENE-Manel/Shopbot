@@ -3,9 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>La Foulée · Chat avec Léa</title>
+<title>Léa · Conseillère en ligne</title>
 <style>
-  :root { --bg:#f7f5f0; --card:#fff; --ink:#1f1d1a; --muted:#7a756d; --accent:#c4552f; --accent-soft:#f6e6df; --line:#e8e3da; --tool:#f1ede6; --ok:#3aa65b; }
+  /* Les couleurs du site : change --accent et --accent-soft pour changer tout le thème. */
+  :root {
+    --accent:#2f4f8f;       /* couleur principale : boutons, messages du client */
+    --accent-soft:#e8eef9;  /* version très claire : bouton « Je la veux » */
+    --bg:#f5f7fa;           /* fond de la page */
+    --card:#ffffff;         /* bulles et fiches */
+    --ink:#1c2230;          /* texte */
+    --muted:#6b7385;        /* texte secondaire */
+    --line:#e2e6ee;         /* bordures */
+    --tool:#eef1f6;         /* étiquettes des outils */
+    --ok:#2e9d5b;           /* point « en ligne » */
+  }
   * { box-sizing:border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink);
          display:flex; flex-direction:column; height:100dvh; }
@@ -83,7 +94,7 @@
 <header>
   <div class="bar">
     <div class="avatar">L</div>
-    <div class="who"><b>Léa · La Foulée</b><small>Conseillère en ligne</small></div>
+    <div class="who"><b>Léa</b><small>Conseillère en ligne</small></div>
     <button class="ghost" id="cartBtn" title="Mon panier">🛒<span id="cartCount"></span></button>
     <button class="ghost" id="reset" title="Nouvelle conversation">Recommencer</button>
   </div>
