@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Foulée · Chat avec Léa</title>
+<style>
+  :root { --bg:#f7f5f0; --card:#fff; --ink:#1f1d1a; --muted:#7a756d; --accent:#c4552f; --line:#e8e3da; --tool:#f1ede6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink);
+         display:flex; flex-direction:column; height:100dvh; }
+  header { background:var(--card); border-bottom:1px solid var(--line); }
+  .bar { max-width:720px; margin:0 auto; padding:12px 18px; display:flex; align-items:center; gap:12px; }
+  .avatar { width:40px; height:40px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; font-weight:600; }
+  .who { flex:1; line-height:1.25; }
+  .who b { display:block; }
+  .who small { color:var(--muted); }
+  .who small::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:#3aa65b; margin-right:6px; }
+  .bar button { background:none; border:1px solid var(--line); border-radius:8px; padding:6px 10px; color:var(--muted); cursor:pointer; font-size:13px; }
+  #log { flex:1; overflow-y:auto; }
+  .inner { max-width:720px; margin:0 auto; padding:18px; display:flex; flex-direction:column; gap:8px; }
+  .msg { padding:10px 14px; border-radius:16px; max-width:82%; line-height:1.5; white-space:pre-wrap; word-wrap:break-word; }
+  .user { align-self:flex-end; background:var(--accent); color:#fff; border-bottom-right-radius:4px; }
+  .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .tool { align-self:flex-start; max-width:82%; overflow-wrap:anywhere; font:12px ui-monospace, Menlo, monospace; color:var(--muted); background:var(--tool); padding:4px 10px; border-radius:8px; }
+  body.hide-tools .tool { display:none; }
+  .typing span { display:inline-block; width:6px; height:6px; margin:0 2px; border-radius:50%; background:var(--muted); animation:b 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay:.2s } .typing span:nth-child(3) { animation-delay:.4s }
+  @keyframes b { 0%,60%,100% { opacity:.3; transform:none } 30% { opacity:1; transform:translateY(-3px) } }
+  .chips { max-width:720px; margin:0 auto; padding:0 18px 8px; display:flex; gap:8px; flex-wrap:wrap; }
+  .chips button { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:7px 12px; font-size:13px; cursor:pointer; color:var(--ink); }
+  form { max-width:720px; margin:0 auto; width:100%; display:flex; gap:8px; padding:8px 18px 18px; }
+  input[type=text] { flex:1; padding:12px 14px; border-radius:12px; border:1px solid var(--line); font-size:16px; background:var(--card); }
+  form button { padding:0 18px; border:0; border-radius:12px; background:var(--accent); color:#fff; font-size:15px; cursor:pointer; }
+  form button:disabled { opacity:.5; }
+  footer { text-align:center; font-size:12px; color:var(--muted); padding-bottom:10px; }
+  footer label { cursor:pointer; }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="avatar">L</div>
+  <div class="who"><b>Léa · La Foulée</b><small>Conseillère en ligne</small></div>
+  <button id="reset" title="Nouvelle conversation">Recommencer</button>
+</div></header>
+
+<div id="log"><div class="inner" id="inner">
+  <div class="msg bot">Bonjour ! Moi c'est Léa 👋 Vous cherchez une paire en particulier, ou je peux vous aider à suivre une commande ?</div>
+</div></div>
+
+<div class="chips" id="chips">
+  <button>Vous avez des baskets blanches en 38 à moins de 80 € ?</button>
+  <button>Il me faut des chaussures pour le mariage de ma sœur</button>
+  <button>Où en est ma commande 1042 ?</button>
+</div>
+<form id="f"><input type="text" id="q" placeholder="Écrivez votre message…" autocomplete="off" autofocus><button>Envoyer</button></form>
+<footer><label><input type="checkbox" id="showTools"> afficher le raisonnement de l'agent</label></footer>
+
+<script>
+  const inner = document.getElementById('inner'), log = document.getElementById('log');
+  const q = document.getElementById('q'), f = document.getElementById('f'), btn = f.querySelector('button');
+  let threadId = localStorage.getItem('shopbot-thread');
+
+  const showTools = document.getElementById('showTools');
+  document.body.classList.add('hide-tools');
+  showTools.onchange = () => document.body.classList.toggle('hide-tools', !showTools.checked);
+
+  const add = (cls, text = '') => {
+    const d = document.createElement('div'); d.className = cls; d.textContent = text;
+    inner.appendChild(d); log.scrollTop = log.scrollHeight; return d;
+  };
+  const typing = () => { const d = add('msg bot typing'); d.innerHTML = '<span></span><span></span><span></span>'; return d; };
+
+  document.querySelectorAll('#chips button').forEach(b => b.onclick = () => { q.value = b.textContent; f.requestSubmit(); });
+
+  document.getElementById('reset').onclick = async () => {
+    if (threadId) await fetch('/chat/' + threadId, { method: 'DELETE' }).catch(() => {});
+    threadId = null; localStorage.removeItem('shopbot-thread');
+    inner.innerHTML = ''; add('msg bot', 'On repart de zéro ! Qu\'est-ce qui vous ferait plaisir ?');
+  };
+
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const message = q.value.trim(); if (!message) return;
+    document.getElementById('chips').style.display = 'none';
+    add('msg user', message); q.value = ''; btn.disabled = true;
+    let bubble = typing(), started = false;
+
+    const handle = evt => {
+      if (evt.type === 'debut') { threadId = evt.thread_id; localStorage.setItem('shopbot-thread', threadId); }
+      else if (evt.type === 'outil') { inner.insertBefore(Object.assign(document.createElement('div'), { className: 'tool', textContent: `🔧 ${evt.nom}(${JSON.stringify(evt.arguments)})` }), bubble); }
+      else if (evt.type === 'texte') {
+        if (!started) { bubble.className = 'msg bot'; bubble.textContent = ''; started = true; }
+        bubble.textContent += evt.contenu; log.scrollTop = log.scrollHeight;
+      }
+      else if (evt.type === 'erreur') { bubble.className = 'msg bot'; bubble.textContent = '⚠️ ' + evt.message; started = true; }
+    };
+
+    try {
+      const r = await fetch('/chat/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, thread_id: threadId }) });
+      if (!r.ok) { const d = await r.json(); handle({ type: 'erreur', message: d.detail || 'Erreur' }); return; }
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      while (true) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split('\n\n'); buf = parts.pop();
+        parts.forEach(p => p.startsWith('data: ') && handle(JSON.parse(p.slice(6))));
+      }
+      if (!started) bubble.remove();
+    } catch (err) { handle({ type: 'erreur', message: 'Serveur injoignable' }); }
+    finally { btn.disabled = false; q.focus(); }
+  };
+</script>
+</body>
+</html>
