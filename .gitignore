@@ -9,11 +9,11 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
-# Données locales (la base est recréée automatiquement)
+# Données locales
 data/
 *.db
 
-# Secrets : JAMAIS sur GitHub (mission 4 !)
+# Secrets
 .env
 
 # Système

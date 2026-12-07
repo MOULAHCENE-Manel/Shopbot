@@ -1,4 +1,4 @@
-"""Discuter avec Léa dans le terminal :  python -m shopbot.cli"""
+"""Client en ligne de commande : python -m shopbot.cli"""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def main() -> None:
         bot = ShopBot()
     except Exception as exc:
         print(f"⚠️  Impossible de créer le LLM « {settings.llm_model} » : {exc}")
-        print("   As-tu mis ta clé dans le fichier .env ? (voir .env.example)")
+        print("   Vérifier la clé API dans le fichier .env (voir .env.example).")
         return
 
     thread = uuid.uuid4().hex
@@ -97,7 +97,7 @@ def main() -> None:
 
         try:
             a_confirmer = afficher(bot.stream(question, thread), args.debug)
-            # Human-in-the-loop : le graphe attend la réponse du client.
+            # Tant que le graphe est en pause, on demande la confirmation.
             while a_confirmer:
                 accepte = demander_confirmation(a_confirmer)
                 a_confirmer = afficher(bot.stream_confirmation(thread, accepte), args.debug)

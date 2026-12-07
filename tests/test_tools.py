@@ -14,7 +14,6 @@ class TestChercherProduits:
         assert all(p["prix"] <= 80 and p["pointure"] == 38 for p in r["produits"])
 
     def test_prix_max_respecte(self):
-        # Urban Pro coûte 95 € : c'est pour ça qu'on filtre en SQL et pas par similarité.
         assert "Urban Pro" not in noms(chercher_produits.invoke({"couleur": "blanc", "prix_max": 80}))
 
     def test_synonymes_et_accords(self):
@@ -35,23 +34,21 @@ class TestChercherProduits:
         assert noms(r) == {"Stan Classic"}
 
     def test_marque_non_vendue(self):
-        # Le cas réel : « une paire blanche en 36, moins de 80 €, Nike ».
         r = chercher_produits.invoke({"marque": "Nike", "couleur": "blanche", "taille": 36, "prix_max": 80})
         assert r["nombre_resultats"] == 0
         assert "Nike" in r["remarque"] and "Adelis" in r["remarque"]
 
     def test_marque_mise_dans_type(self):
-        # Le LLM a mis la marque dans « type » : on la remet à sa place.
         r = chercher_produits.invoke({"type": "Plume", "couleur": "blanc", "taille": 36})
         assert noms(r) == {"Canvas Low"}
 
     def test_type_inconnu_ignore_avec_remarque(self):
         r = chercher_produits.invoke({"type": "Nike", "couleur": "blanc", "taille": 36, "prix_max": 80})
-        assert noms(r) == {"Stan Classic", "Canvas Low"}  # Cloud Walk 36 est en rupture
+        assert noms(r) == {"Stan Classic", "Canvas Low"}
         assert "Nike" in r["remarque"]
 
     def test_aucun_resultat_dit_ce_qui_existe(self):
-        # Le cas réel : running blanc en 36, budget 200 €. Le catalogue n'a pas de running en 36.
+        # Aucun running en 36 dans le catalogue.
         r = chercher_produits.invoke({"type": "running", "couleur": "blanc", "taille": 36, "prix_max": 200})
         assert r["nombre_resultats"] == 0
         existe = r["ce_qui_existe"]
@@ -106,20 +103,18 @@ class TestStatutCommande:
         assert set(statut_commande.invoke({"numero_commande": 1042, "email": "pirate@x.com"})) == {"erreur"}
 
     def test_commande_inexistante_meme_message(self):
-        # On ne révèle pas si une commande existe.
         assert statut_commande.invoke({"numero_commande": 9999, "email": "sarah@example.com"}) == \
             statut_commande.invoke({"numero_commande": 1042, "email": "x@y.z"})
 
 
 def test_schemas_lisibles_par_le_llm():
-    """Chaque outil a une description et un schéma JSON : c'est tout ce que le LLM voit."""
+    """Chaque outil expose une description et un schéma JSON sérialisable."""
     for t in TOOLS:
         assert len(t.description) > 40, t.name
-        json.dumps(t.args)  # sérialisable
+        json.dumps(t.args)
     assert set(statut_commande.args) == {"numero_commande", "email"}
 
 
 def test_chaque_produit_a_un_lien_vers_la_boutique():
-    # Léa ne peut pas passer commande : elle donne le lien pour ajouter au panier.
     p = chercher_produits.invoke({"couleur": "blanc", "taille": 36})["produits"][0]
     assert p["lien"] == f"https://lafoulee.example/produit/{p['id']}"

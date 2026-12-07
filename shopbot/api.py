@@ -65,7 +65,7 @@ app.state.bot = None
 
 
 def get_bot() -> ShopBot:
-    """L'agent est créé au premier message : l'API démarre même sans clé, avec un message clair."""
+    """Création à la première requête : l'API démarre même sans clé API."""
     if app.state.bot is None:
         try:
             app.state.bot = ShopBot()
@@ -129,7 +129,7 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
 
 @app.post("/chat/confirmer")
 async def chat_confirmer(req: ConfirmationRequest, request: Request) -> StreamingResponse:
-    """Le client a cliqué sur « Oui, ajouter » ou « Non merci » : on reprend le graphe en pause."""
+    """Reprend le graphe en pause avec la réponse du client."""
     bot = get_bot()
     if not bot.en_attente(req.thread_id):
         raise HTTPException(409, "Aucune confirmation en attente pour cette conversation.")

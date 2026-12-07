@@ -1,11 +1,6 @@
-"""Recherche « par ressemblance » (le R de RAG), sans aucune dépendance.
+"""Recherche par similarité TF-IDF (cosinus), sans dépendance externe.
 
-On transforme chaque description produit en vecteur TF-IDF, puis on compare
-avec le vecteur de la question du client grâce à la similarité cosinus.
-
-C'est le même principe qu'une base vectorielle avec des embeddings ;
-on pourra remplacer ce module par des embeddings (Ollama, OpenAI…) sans
-toucher au reste de l'agent : c'est juste un outil de plus.
+Remplaçable par des embeddings sans changer l'interface de l'outil.
 """
 
 from __future__ import annotations
@@ -29,7 +24,7 @@ def normalize(text: str) -> str:
 
 
 def _stem(word: str) -> str:
-    # Racinisation très simple : « confortables » et « confortable » -> même mot
+    # Racinisation minimale (pluriels, féminins).
     for suffix in ("ables", "able", "ees", "es", "s", "e"):
         if len(word) > 4 and word.endswith(suffix):
             return word[: -len(suffix)]

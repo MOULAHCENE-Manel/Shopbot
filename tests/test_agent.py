@@ -14,7 +14,6 @@ def test_appel_outil_puis_reponse(fake_llm):
     assert rep.texte == "On a la Stan Classic à 69,90 € !"
     assert [e.outil for e in rep.etapes] == ["chercher_produits"]
     assert "Stan Classic" in rep.etapes[0].resultat
-    # Au 2e appel, le LLM a reçu : prompt système, question, appel d'outil, résultat.
     second = llm.recus[1]
     assert isinstance(second[0], SystemMessage) and second[0].content == SYSTEM_PROMPT
     assert isinstance(second[-1], ToolMessage) and "Stan Classic" in second[-1].content
@@ -30,7 +29,7 @@ def test_memoire_par_client(fake_llm):
     vus_par_sarah = [m.content for m in llm.recus[1] if isinstance(m, HumanMessage)]
     vus_par_lucas = [m.content for m in llm.recus[2] if isinstance(m, HumanMessage)]
     assert vus_par_sarah == ["Je cherche des baskets", "38"]
-    assert vus_par_lucas == ["Salut"]  # les conversations ne se mélangent pas
+    assert vus_par_lucas == ["Salut"]
 
 
 def test_oublier(fake_llm):
@@ -51,7 +50,7 @@ def test_historique_raccourci(fake_llm, monkeypatch):
     for i in range(6):
         bot.repondre(f"q{i}", thread_id="long")
     dernier = llm.recus[-1]
-    assert len(dernier) <= 1 + 4  # prompt système + 4 messages maximum
+    assert len(dernier) <= 1 + 4
     assert isinstance(dernier[1], HumanMessage)
 
 
@@ -85,7 +84,7 @@ def test_streaming(fake_llm):
 
 
 def test_nom_d_outil_invente_on_reessaie(fake_llm):
-    """Cas réel avec gpt-oss : le modèle a appelé « research_semantique », Groq a refusé la requête."""
+    """Un nom d'outil rejeté par le fournisseur déclenche une nouvelle tentative."""
     llm = fake_llm("Voici la Stan Classic en 36 !")
     appels = {"n": 0}
     original = llm._generate
@@ -132,7 +131,7 @@ def test_prompt_interdit_les_fausses_commandes():
 
 
 def test_budget_d_outils_force_une_reponse(fake_llm, monkeypatch):
-    """Cas réel : le modèle relançait la même recherche en boucle jusqu'à la limite d'étapes."""
+    """Au-delà du budget d'outils, le modèle doit répondre."""
     import shopbot.graph as g
 
     monkeypatch.setattr(g, "settings", g.settings.__class__(max_appels_outils=2))
@@ -159,7 +158,6 @@ def test_limite_d_etapes_reponse_polie_et_conversation_reparee(fake_llm, monkeyp
     rep = bot.repondre("running en 36", thread_id="t")
     assert rep.texte == a.MESSAGE_SECOURS
 
-    # La conversation n'est pas cassée : chaque appel d'outil a son résultat.
     messages = bot.graphe.get_state(bot._config("t")).values["messages"]
     ids_appels = {tc["id"] for m in messages if isinstance(m, AIMessage) for tc in m.tool_calls}
     ids_resultats = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}

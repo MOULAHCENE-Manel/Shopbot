@@ -95,7 +95,7 @@ PRODUITS = [
      "Escarpin à talon 8 cm en cuir verni, pour les soirées, mariages et occasions habillées."),
     ("Office Soft", "escarpins", "Solea", "rouge", 37, 85.00, 3,
      "Escarpin à petit talon confortable, idéal pour le bureau et les longues journées debout."),
-    # Ajoutés à la fin pour ne pas décaler les identifiants utilisés par les commandes.
+    # En fin de liste pour conserver les identifiants référencés par les commandes.
     ("Stan Classic", "baskets", "Adelis", "blanc", 36, 69.90, 6,
      "Basket en cuir blanc minimaliste, semelle plate, idéale au quotidien et facile à assortir."),
     ("Canvas Low", "baskets", "Plume", "blanc", 36, 39.90, 2,

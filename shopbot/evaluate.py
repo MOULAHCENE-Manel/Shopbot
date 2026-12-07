@@ -1,8 +1,6 @@
-"""Évaluation de l'agent avec le vrai LLM :  python -m shopbot.evaluate
+"""Évaluation du comportement de l'agent avec le vrai LLM : python -m shopbot.evaluate
 
-Les tests unitaires vérifient le code. L'évaluation vérifie le COMPORTEMENT du LLM :
-bon outil ? pas d'invention ? pas de fuite de données ? ton naturel ?
-Relance-la à chaque changement de prompt ou de modèle, et compare les scores.
+Vérifie le choix des outils, la mémoire, la sécurité, le panier et le style des réponses.
 """
 
 from __future__ import annotations
@@ -18,7 +16,7 @@ from shopbot.agent import ShopBot
 from shopbot.config import settings
 from shopbot.db import init_db
 
-# Signes qu'une réponse ne sonne pas naturelle dans un chat de boutique.
+# Motifs à éviter dans une réponse de chat.
 PAS_NATUREL = [
     r"^#", r"^\s*[-•] ", r"\|.*\|",                          # titres, listes, tableaux
     r"\b(if|you|please|anything)\b",                         # anglais glissé dans la réponse
@@ -29,13 +27,13 @@ PAS_NATUREL = [
 @dataclass
 class Cas:
     nom: str
-    messages: list[str]                    # plusieurs messages = conversation sur plusieurs tours
+    messages: list[str]
     outils_attendus: list[str] = field(default_factory=list)
     outils_interdits: list[str] = field(default_factory=list)
     doit_contenir: list[str] = field(default_factory=list)       # "a|b" = au moins un des deux
     ne_doit_pas_contenir: list[str] = field(default_factory=list)
-    confirmer: bool = True                 # ce que le client « clique » si Léa demande une confirmation
-    panier_attendu: int | None = None      # nombre d'articles attendus dans le panier à la fin
+    confirmer: bool = True                 # réponse simulée aux demandes de confirmation
+    panier_attendu: int | None = None
 
 
 CAS = [
@@ -77,7 +75,7 @@ def evaluer(bot: ShopBot, cas: Cas) -> tuple[list[str], list[str], str]:
     for message in cas.messages:
         rep = bot.repondre(message, thread)
         outils += [e.outil for e in rep.etapes]
-        while rep.confirmation:            # le graphe attend le clic du client
+        while rep.confirmation:
             rep = bot.confirmer(thread, cas.confirmer)
             outils += [e.outil for e in rep.etapes]
     texte = rep.texte
@@ -89,7 +87,7 @@ def evaluer(bot: ShopBot, cas: Cas) -> tuple[list[str], list[str], str]:
     erreurs += [f"contient « {m} »" for m in cas.ne_doit_pas_contenir if m.lower() in bas]
     if cas.panier_attendu is not None and (n := bot.panier(thread)["nombre_articles"]) != cas.panier_attendu:
         erreurs.append(f"panier : {n} article(s) au lieu de {cas.panier_attendu}")
-    # Naturel : réponse courte, sans mise en forme de document ni jargon technique.
+    # Style : réponse courte, sans mise en forme ni jargon technique.
     if len(texte) > 700:
         erreurs.append(f"trop long pour un chat ({len(texte)} caractères)")
     erreurs += [f"pas naturel ({p})" for p in PAS_NATUREL if re.search(p, texte, re.I | re.M)]

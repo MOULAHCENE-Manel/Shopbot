@@ -1,9 +1,9 @@
-"""Une façade simple autour du graphe, utilisée par la CLI, l'API et l'évaluation.
+"""Façade autour du graphe, utilisée par la CLI, l'API et l'évaluation.
 
     bot = ShopBot()
     rep = bot.repondre("Je prends la Stan Classic en 38", thread_id="client-42")
-    if rep.confirmation:                       # le graphe est en pause (interrupt)
-        rep = bot.confirmer("client-42", True)  # le client a cliqué sur « Oui »
+    if rep.confirmation:
+        rep = bot.confirmer("client-42", True)
 """
 
 from __future__ import annotations
@@ -34,13 +34,13 @@ MAX_FICHES = 4
 
 
 def nettoyer(texte: str) -> str:
-    """Enlève le gras markdown (« **Stan Classic** ») que certains modèles ajoutent malgré le prompt."""
+    """Supprime le gras markdown."""
     return re.sub(r"\*\*|__", "", texte)
 
 
 @dataclass
 class Etape:
-    """Un appel d'outil, gardé pour l'observabilité."""
+    """Appel d'outil effectué pendant un tour."""
 
     outil: str
     arguments: dict[str, Any]
@@ -65,9 +65,6 @@ class ShopBot:
     def _messages(self, thread_id: str) -> list:
         return self.graphe.get_state(self._config(thread_id)).values.get("messages", [])
 
-    # ------------------------------------------------------------------ #
-    # Confirmation en attente (human-in-the-loop)                         #
-    # ------------------------------------------------------------------ #
     def en_attente(self, thread_id: str) -> list[dict] | None:
         """Les articles que le client doit confirmer, si le graphe est en pause."""
         interruptions = self.graphe.get_state(self._config(thread_id)).interrupts
@@ -76,11 +73,7 @@ class ShopBot:
         return [article for i in interruptions for article in i.value.get("articles", [])]
 
     def _cloturer(self, thread_id: str, resultat_outil: str, message: str | None, as_node: str) -> None:
-        """Donne un résultat à chaque appel d'outil resté sans réponse.
-
-        Sinon l'historique finirait par un appel d'outil orphelin, et le fournisseur du LLM
-        refuserait tous les messages suivants de cette conversation.
-        """
+        """Ajoute un résultat à chaque appel d'outil sans réponse pour garder un historique valide."""
         messages = self._messages(thread_id)
         correctif: list = []
         if messages and isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
@@ -92,23 +85,20 @@ class ShopBot:
                                      as_node=as_node)
 
     def _entree(self, message: str, thread_id: str) -> dict:
-        # Le client écrit au lieu de cliquer sur Oui / Non : on considère que c'est non.
+        # Un nouveau message pendant une confirmation vaut refus.
         if self.en_attente(thread_id):
             log.info("thread=%s nouveau message pendant une confirmation : ajout annulé", thread_id)
             self._cloturer(thread_id, "Le client n'a pas confirmé l'ajout au panier et a écrit un autre message.",
                            None, as_node="tools")
         return {"messages": [HumanMessage(message)]}
 
-    # ------------------------------------------------------------------ #
-    # Bilan d'un tour : texte, étapes, fiches produits, confirmation       #
-    # ------------------------------------------------------------------ #
     @staticmethod
     def _debut_du_tour(messages: list) -> int:
         return max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
 
     @staticmethod
     def _produits_cites(messages: list, texte: str) -> list[dict]:
-        """Les produits trouvés par les outils pendant ce tour ET cités par Léa dans sa réponse."""
+        """Produits trouvés par les outils pendant ce tour et cités dans la réponse."""
         trouves: dict[int, dict] = {}
         for m in messages:
             if not isinstance(m, ToolMessage):
@@ -145,9 +135,6 @@ class ShopBot:
         produits = [] if confirmation else self._produits_cites(tour, texte)
         return Reponse(texte=texte, etapes=etapes, produits=produits, confirmation=confirmation)
 
-    # ------------------------------------------------------------------ #
-    # Réponse complète                                                    #
-    # ------------------------------------------------------------------ #
     def _executer(self, entree: Any, thread_id: str) -> Reponse:
         depuis = len(self._messages(thread_id))
         try:
@@ -166,12 +153,9 @@ class ShopBot:
             return Reponse(texte="")
         return self._executer(Command(resume=bool(accepte)), thread_id)
 
-    # ------------------------------------------------------------------ #
-    # Streaming : la réponse s'affiche mot à mot, comme quelqu'un qui tape #
-    # ------------------------------------------------------------------ #
     @staticmethod
     def _evenements(mode: str, data: Any) -> Iterator[dict]:
-        if mode == "messages":  # morceaux de texte (AIMessageChunk), ou message entier si le modèle ne streame pas
+        if mode == "messages":  # AIMessageChunk en streaming, AIMessage sinon
             chunk, meta = data
             if meta.get("langgraph_node") == "agent" and isinstance(chunk, AIMessage) and chunk.text:
                 if texte := nettoyer(chunk.text):
@@ -224,9 +208,6 @@ class ShopBot:
     def astream_confirmation(self, thread_id: str, accepte: bool) -> AsyncIterator[dict]:
         return self._astream(Command(resume=bool(accepte)), thread_id)
 
-    # ------------------------------------------------------------------ #
-    # Divers                                                              #
-    # ------------------------------------------------------------------ #
     @staticmethod
     def panier(thread_id: str) -> dict:
         return contenu_panier(thread_id)

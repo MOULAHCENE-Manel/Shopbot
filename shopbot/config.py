@@ -1,4 +1,4 @@
-"""Configuration par variables d'environnement (aucun secret dans le code)."""
+"""Configuration lue depuis les variables d'environnement et le fichier .env."""
 
 from __future__ import annotations
 
@@ -28,19 +28,18 @@ def _env(name: str, default: str) -> str:
 
 @dataclass(frozen=True)
 class Settings:
-    # Format « fournisseur:modèle », compris par langchain.chat_models.init_chat_model :
+    # Format « fournisseur:modèle » (init_chat_model) :
     #   groq:openai/gpt-oss-120b            (gratuit, clé sur console.groq.com)
     #   google_genai:gemini-2.5-flash       (gratuit, clé sur aistudio.google.com)
     #   ollama:qwen2.5:7b                   (gratuit, en local)
     llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "groq:openai/gpt-oss-120b"))
     llm_temperature: float = field(default_factory=lambda: float(_env("LLM_TEMPERATURE", "0.3")))
     db_path: str = field(default_factory=lambda: _env("SHOPBOT_DB", "data/shopbot.db"))
-    # Nombre de messages gardés dans la fenêtre de contexte (coût et limites du palier gratuit).
+    # Nombre de messages envoyés au modèle.
     max_history: int = field(default_factory=lambda: int(_env("MAX_HISTORY_MESSAGES", "20")))
-    # Budget d'outils : au-delà de ce nombre de séries d'appels pour une question,
-    # l'agent doit répondre avec ce qu'il a trouvé.
+    # Nombre maximal de séries d'appels d'outils par question.
     max_appels_outils: int = field(default_factory=lambda: int(_env("MAX_APPELS_OUTILS", "4")))
-    # Dernier garde-fou LangGraph : nombre maximal d'étapes par question.
+    # Nombre maximal d'étapes du graphe par question.
     recursion_limit: int = field(default_factory=lambda: int(_env("RECURSION_LIMIT", "12")))
     log_level: str = field(default_factory=lambda: _env("LOG_LEVEL", "INFO"))
 

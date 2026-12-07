@@ -1,7 +1,6 @@
 # Architecture et choix techniques
 
-Ce document explique **pourquoi** le projet est construit ainsi. Ce sont les questions qu'on te
-posera en entretien.
+Ce document décrit l'architecture du projet et les raisons des principaux choix techniques.
 
 ## 1. Le graphe LangGraph
 
@@ -51,7 +50,7 @@ sequenceDiagram
     G-->>C: « C'est dans votre panier ! »
 ```
 
-Les points à savoir expliquer :
+Points clés :
 
 - **`interrupt()`** lève une exception spéciale qui arrête le graphe. Le checkpointer sauvegarde
   l'état, donc le graphe peut attendre le clic du client aussi longtemps qu'il faut.

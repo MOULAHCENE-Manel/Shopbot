@@ -26,9 +26,6 @@ def appels_sans_resultat(bot, thread):
     return appels - resultats
 
 
-# --------------------------------------------------------------------------- #
-# Fonctions du panier                                                          #
-# --------------------------------------------------------------------------- #
 def test_decrire_article():
     assert decrire_article(STAN_38)["nom"] == "Stan Classic"
     assert "erreur" in decrire_article(9999)
@@ -45,14 +42,10 @@ def test_panier_vide(thread):
 def test_le_llm_ne_voit_pas_le_panier_ni_l_etat():
     from shopbot.tools import ajouter_au_panier
 
-    # Seuls produit_id et quantite sont visibles : le LLM ne peut pas viser le panier d'un autre client.
     assert set(ajouter_au_panier.tool_call_schema.model_json_schema()["properties"]) == {"produit_id", "quantite"}
     assert voir_panier.tool_call_schema.model_json_schema().get("properties", {}) == {}
 
 
-# --------------------------------------------------------------------------- #
-# Confirmation par le client                                                   #
-# --------------------------------------------------------------------------- #
 def test_le_graphe_se_met_en_pause_avant_d_ajouter(fake_llm, thread):
     llm = fake_llm([("ajouter_au_panier", {"produit_id": STAN_38})], "C'est dans votre panier !")
     bot = ShopBot(llm=llm)
@@ -60,7 +53,7 @@ def test_le_graphe_se_met_en_pause_avant_d_ajouter(fake_llm, thread):
     rep = bot.repondre("Je prends la Stan Classic en 38", thread)
     assert rep.confirmation and rep.confirmation[0]["nom"] == "Stan Classic"
     assert rep.confirmation[0]["pointure"] == 38
-    assert contenu_panier(thread)["nombre_articles"] == 0      # rien n'est écrit avant le « Oui »
+    assert contenu_panier(thread)["nombre_articles"] == 0
     assert bot.en_attente(thread)
 
 
@@ -101,7 +94,6 @@ def test_ajouter_deux_fois_cumule_les_quantites(fake_llm, thread):
 
 
 def test_produit_invalide_pas_de_confirmation(fake_llm, thread):
-    # Produit en rupture : inutile de déranger le client, l'outil renvoie l'erreur au LLM.
     llm = fake_llm([("ajouter_au_panier", {"produit_id": STAN_39})], "Désolée, la 39 est en rupture.")
     bot = ShopBot(llm=llm)
     rep = bot.repondre("Je prends la Stan Classic en 39", thread)
@@ -112,7 +104,7 @@ def test_produit_invalide_pas_de_confirmation(fake_llm, thread):
 
 
 def test_nouveau_message_pendant_la_confirmation(fake_llm, thread):
-    """Le client écrit au lieu de cliquer : l'ajout est annulé et la conversation reste valide."""
+    """Un nouveau message annule l'ajout en attente sans casser l'historique."""
     llm = fake_llm([("ajouter_au_panier", {"produit_id": STAN_38})], "Bien sûr, en noir j'ai la Retro 90.")
     bot = ShopBot(llm=llm)
     bot.repondre("Je prends la Stan Classic", thread)
@@ -150,16 +142,12 @@ def test_oublier_vide_le_panier(fake_llm, thread):
     assert contenu_panier(thread)["nombre_articles"] == 0
 
 
-# --------------------------------------------------------------------------- #
-# Fiches produits                                                              #
-# --------------------------------------------------------------------------- #
 def test_fiches_des_produits_cites(fake_llm, thread):
     llm = fake_llm(
         [("chercher_produits", {"type": "baskets", "couleur": "blanc", "taille": 38, "prix_max": 80})],
         "Je vous conseille la Stan Classic, un classique.",
     )
     rep = ShopBot(llm=llm).repondre("baskets blanches en 38 à moins de 80 €", thread)
-    # La Cloud Walk a aussi été trouvée, mais Léa ne l'a pas citée : pas de fiche.
     assert [(p["nom"], p["pointure"]) for p in rep.produits] == [("Stan Classic", 38)]
     assert rep.produits[0]["lien"].startswith("https://lafoulee.example/produit/")
 
@@ -168,9 +156,6 @@ def test_pas_de_fiche_sans_recherche(fake_llm, thread):
     assert ShopBot(llm=fake_llm("La Stan Classic est super.")).repondre("salut", thread).produits == []
 
 
-# --------------------------------------------------------------------------- #
-# API                                                                          #
-# --------------------------------------------------------------------------- #
 def test_api_confirmation_et_panier(fake_llm, thread):
     from shopbot.api import app
 
@@ -187,6 +172,5 @@ def test_api_confirmation_et_panier(fake_llm, thread):
         panier = client.get(f"/panier/{thread}").json()
         assert panier["nombre_articles"] == 1 and panier["total"] == 69.9
 
-        # Plus rien à confirmer.
         assert client.post("/chat/confirmer", json={"thread_id": thread, "accepte": True}).status_code == 409
     app.state.bot = None

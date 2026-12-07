@@ -1,7 +1,7 @@
 import os
 import tempfile
 
-# La base de test est créée AVANT l'import de shopbot (la config lit l'environnement).
+# Doit être défini avant l'import de shopbot.
 os.environ["SHOPBOT_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 import pytest  # noqa: E402

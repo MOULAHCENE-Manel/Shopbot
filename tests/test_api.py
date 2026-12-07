@@ -36,7 +36,7 @@ def test_chat_stream(client, fake_llm):
     assert [e["type"] for e in evts] == ["debut", "outil", "texte", "produits", "fin"]
     assert evts[0]["thread_id"] == "abc"
     assert evts[2]["contenu"] == "La Gala !"
-    assert evts[3]["produits"][0]["nom"] == "Gala"  # la fiche du produit cité
+    assert evts[3]["produits"][0]["nom"] == "Gala"
 
 
 def test_validation(client):

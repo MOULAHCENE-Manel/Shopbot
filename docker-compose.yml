@@ -1,7 +1,4 @@
-# Lancer ShopBot :
-#   cp .env.example .env     (puis mets ta clé GROQ_API_KEY)
-#   docker compose up --build
-# Puis ouvre http://localhost:8000
+# cp .env.example .env && docker compose up --build  ->  http://localhost:8000
 services:
   shopbot:
     build: .
@@ -14,7 +11,7 @@ services:
       - shopbot-data:/app/data
     restart: unless-stopped
 
-  # Optionnel : un LLM local, sans clé API.
+  # LLM local (optionnel) :
   #   docker compose --profile local up --build
   #   docker compose exec ollama ollama pull qwen2.5:7b
   # et dans .env : LLM_MODEL=ollama:qwen2.5:7b  +  OLLAMA_HOST=http://ollama:11434

@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Léa · Conseillère en ligne</title>
 <style>
-  /* Les couleurs du site : change --accent et --accent-soft pour changer tout le thème. */
+  /* Thème */
   :root {
-    --accent:#2f4f8f;       /* couleur principale : boutons, messages du client */
-    --accent-soft:#e8eef9;  /* version très claire : bouton « Je la veux » */
-    --bg:#f5f7fa;           /* fond de la page */
-    --card:#ffffff;         /* bulles et fiches */
-    --ink:#1c2230;          /* texte */
-    --muted:#6b7385;        /* texte secondaire */
-    --line:#e2e6ee;         /* bordures */
-    --tool:#eef1f6;         /* étiquettes des outils */
-    --ok:#2e9d5b;           /* point « en ligne » */
+    --accent:#2f4f8f;
+    --accent-soft:#e8eef9;
+    --bg:#f5f7fa;
+    --card:#ffffff;
+    --ink:#1c2230;
+    --muted:#6b7385;
+    --line:#e2e6ee;
+    --tool:#eef1f6;
+    --ok:#2e9d5b;
   }
   * { box-sizing:border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink);
@@ -69,7 +69,7 @@
   .card .actions button { border:0; background:var(--accent-soft); color:var(--accent); font-weight:600; }
   .badge { font-size:11px; color:var(--accent); }
 
-  /* Confirmation (human-in-the-loop) */
+  /* Confirmation */
   .confirm { align-self:flex-start; max-width:82%; background:var(--card); border:2px solid var(--accent); border-radius:16px; padding:12px 14px; }
   .confirm p { margin:0 0 8px; font-weight:600; }
   .confirm .line:last-of-type { border-bottom:0; }
@@ -174,7 +174,7 @@
     add(row);
   }
 
-  // ----- Confirmation (le graphe LangGraph est en pause) -----
+  // ----- Confirmation -----
   function confirmation(articles) {
     const box = el('div', 'confirm');
     box.appendChild(el('p', null, articles.length > 1 ? 'Ajouter ces articles au panier ?' : 'Ajouter au panier ?'));

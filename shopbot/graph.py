@@ -1,20 +1,7 @@
-"""Le graphe LangGraph de l'agent.
+"""Graphe LangGraph de l'agent.
 
-            ┌─────────┐
-  START ──▶ │  agent  │ ──(pas d'appel d'outil)──────────────────────▶ END
-            └─────────┘
-              │     ▲  │
-              │     │  └─(ajouter_au_panier)─▶ ┌──────────────┐
-  autre outil │     │                          │ confirmation │  ⏸ interrupt() : le graphe
-              ▼     │      ┌───────────────────└──────────────┘    attend le « Oui / Non » du client
-            ┌─────────┐    │
-            │  tools  │ ◀──┘   (ToolNode : exécute les outils demandés par le LLM)
-            └─────────┘
-
-- La mémoire de conversation est gérée par un *checkpointer* : chaque client a son
-  `thread_id`, et LangGraph recharge son historique à chaque message.
-- Avant chaque appel au LLM, l'historique est raccourci (trim_messages) pour
-  maîtriser le coût et rester dans les limites du palier gratuit.
+agent -> tools -> agent, avec un nœud `confirmation` (interrupt) avant tout ajout au panier.
+L'historique est persisté par un checkpointer, avec un thread par conversation.
 """
 
 from __future__ import annotations
@@ -41,18 +28,18 @@ MAX_TENTATIVES = 3
 
 
 def _outil_invalide(exc: Exception) -> bool:
-    """Le fournisseur a refusé un appel d'outil mal formé (nom inventé, JSON cassé…)."""
+    """Erreur du fournisseur sur un appel d'outil invalide (nom inconnu, JSON malformé)."""
     texte = str(exc).lower()
     return "tool call validation failed" in texte or "tool_use_failed" in texte
 
 
 class EtatShopBot(MessagesState):
-    # Réponse du client à la dernière demande de confirmation (True = « Oui, ajouter »).
+    # Réponse du client à la dernière demande de confirmation.
     confirmation: bool | None
 
 
 def _appels_depuis_la_question(messages: list) -> int:
-    """Nombre de séries d'appels d'outils faites depuis le dernier message du client."""
+    """Nombre de séries d'appels d'outils depuis le dernier message du client."""
     n = 0
     for m in reversed(messages):
         if isinstance(m, HumanMessage):
@@ -63,7 +50,7 @@ def _appels_depuis_la_question(messages: list) -> int:
 
 
 def creer_llm() -> BaseChatModel:
-    """Le LLM vient de la config : « groq:… », « google_genai:… » ou « ollama:… »."""
+    """Instancie le modèle défini par LLM_MODEL (format « fournisseur:modèle »)."""
     return init_chat_model(settings.llm_model, temperature=settings.llm_temperature, max_retries=2)
 
 
@@ -73,21 +60,21 @@ def construire_graphe(
 ) -> CompiledStateGraph:
     llm = llm or creer_llm()
     llm_avec_outils = llm.bind_tools(TOOLS)
-    # Mêmes outils déclarés, mais interdiction de les appeler : le modèle doit répondre.
+    # tool_choice="none" : force une réponse sans nouvel appel d'outil.
     llm_doit_repondre = llm.bind_tools(TOOLS, tool_choice="none")
 
     def agent(state: EtatShopBot) -> dict:
         historique = trim_messages(
             state["messages"],
             strategy="last",
-            token_counter=len,             # on compte en messages, simple et prévisible
+            token_counter=len,
             max_tokens=settings.max_history,
-            start_on="human",              # ne jamais commencer par un résultat d'outil orphelin
+            start_on="human",
         )
         messages = [SystemMessage(SYSTEM_PROMPT), *historique]
         modele = llm_avec_outils
 
-        # Budget d'outils : sans lui, un modèle qui ne trouve rien peut chercher en boucle.
+        # Budget d'outils atteint : le modèle doit répondre.
         if _appels_depuis_la_question(state["messages"]) >= settings.max_appels_outils:
             log.warning("Budget d'outils atteint : l'agent doit répondre")
             modele = llm_doit_repondre
@@ -96,8 +83,7 @@ def construire_graphe(
                 "sans appeler d'outil : dis honnêtement ce qui manque et propose l'option la plus proche."
             ))
 
-        # Les modèles se trompent parfois de nom d'outil (« research_semantique »…).
-        # Le fournisseur refuse alors la requête : on rappelle les noms exacts et on réessaie.
+        # Un nom d'outil inconnu fait rejeter la requête : on rappelle les noms valides et on réessaie.
         for tentative in range(1, MAX_TENTATIVES + 1):
             try:
                 return {"messages": [modele.invoke(messages)], "confirmation": None}
@@ -119,11 +105,9 @@ def construire_graphe(
         return "tools"
 
     def confirmation(state: EtatShopBot) -> dict:
-        """Human-in-the-loop : rien n'est écrit dans le panier sans le « Oui » du client.
+        """Met le graphe en pause avant l'écriture dans le panier.
 
-        interrupt() met le graphe en pause et sauvegarde son état (checkpointer). Quand le client
-        répond, on relance avec Command(resume=True/False) : ce nœud est rejoué depuis le début
-        et interrupt() renvoie alors la réponse du client.
+        À la reprise (Command(resume=...)), le nœud est rejoué et interrupt() renvoie la décision.
         """
         appels = [a for a in state["messages"][-1].tool_calls if a["name"] == "ajouter_au_panier"]
         articles = []
@@ -131,7 +115,7 @@ def construire_graphe(
             article = decrire_article(a["args"].get("produit_id", -1), a["args"].get("quantite", 1))
             if "erreur" not in article:
                 articles.append(article)
-        if not articles:   # rien de valide : l'outil renverra l'erreur au LLM, inutile de déranger le client
+        if not articles:   # l'outil renverra l'erreur au modèle
             return {"confirmation": True}
         reponse = interrupt({"type": "confirmation_panier", "articles": articles})
         return {"confirmation": bool(reponse)}
@@ -139,8 +123,7 @@ def construire_graphe(
     graphe = StateGraph(EtatShopBot)
     graphe.add_node("agent", agent)
     graphe.add_node("confirmation", confirmation)
-    # handle_tool_errors : si le LLM envoie de mauvais arguments, l'erreur lui est renvoyée
-    # comme résultat d'outil et il peut se corriger, au lieu de faire planter l'agent.
+    # Les erreurs d'arguments sont renvoyées au modèle au lieu de lever une exception.
     graphe.add_node("tools", ToolNode(TOOLS, handle_tool_errors=True))
     graphe.add_edge(START, "agent")
     graphe.add_conditional_edges("agent", router, ["tools", "confirmation", END])

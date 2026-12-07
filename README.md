@@ -1,4 +1,4 @@
-# 👟 ShopBot : une conseillère de vente IA avec LangChain et LangGraph
+# ShopBot : une conseillère de vente IA avec LangChain et LangGraph
 
 ![CI](https://github.com/OWNER/shopbot/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
@@ -39,7 +39,7 @@ Le client dit « Et en noir ? » : l'agent garde la pointure et le budget déjà
 mémoire de conversation de LangGraph. Et rien n'entre dans le panier sans le « oui » du client :
 le graphe se met en **pause** (`interrupt`) et attend sa réponse.
 
-## 🧠 Architecture
+## Architecture
 
 > **Un agent, c'est un LLM qui raisonne en boucle et choisit parmi des outils.
 > Le RAG n'est qu'un de ces outils.**
@@ -79,10 +79,10 @@ flowchart LR
 95 € ne sortira pas pour « moins de 80 € ». Les chiffres (prix, pointure, numéro) se filtrent en
 SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 
-## ✨ Points forts
+## Points forts
 
 **LangChain et LangGraph**
-- Graphe explicite `StateGraph` (agent ⇄ tools), plutôt qu'une boîte noire toute faite.
+- Graphe explicite `StateGraph` (agent ⇄ tools), plutôt qu'un agent préconstruit.
 - Outils `@tool` avec schémas Pydantic : c'est ce que le LLM lit pour choisir.
 - Mémoire par client grâce à un checkpointer : chaque `thread_id` a sa conversation, sans mélange.
 - **Human-in-the-loop** : avant d'écrire dans le panier, un nœud `confirmation` appelle `interrupt()`. Le graphe se met en pause, l'état est sauvegardé, et il reprend avec `Command(resume=True/False)` quand le client clique.
@@ -96,7 +96,7 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - L'évaluation automatique **mesure** le naturel : longueur, pas de markdown, aucune mention d'« outil » ou de « base de données ».
 
 **Sécurité et fiabilité**
-- Requêtes SQL paramétrées, donc pas d'injection SQL (c'est testé).
+- Requêtes SQL paramétrées contre l'injection SQL (testé).
 - Suivi de commande seulement avec le numéro **et** l'email. Le message d'erreur est le même que la commande existe ou non.
 - Résistance à l'injection de prompt, vérifiée par l'évaluation.
 - Le filtre `stock > 0` est dans le SQL : un produit en rupture n'est jamais proposé.
@@ -108,7 +108,7 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - Une évaluation du comportement en 14 scénarios avec le vrai LLM.
 - Ruff, CI GitHub Actions, Docker.
 
-## 🚀 Démarrage
+## Démarrage
 
 ### 1. Une clé LLM gratuite
 
@@ -136,7 +136,7 @@ pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-Puis ouvre `.env` et colle ta clé dans `GROQ_API_KEY=`.
+Renseigner ensuite la clé dans `GROQ_API_KEY=` du fichier `.env`.
 
 ### 3. Discuter avec Léa
 
@@ -146,7 +146,7 @@ Dans le terminal (`--debug` montre les outils appelés) :
 python -m shopbot.cli --debug
 ```
 
-Dans le navigateur, sur http://localhost:8000 (et depuis ton téléphone sur le même Wi-Fi, avec `--host 0.0.0.0`) :
+Dans le navigateur, sur http://localhost:8000 (ou depuis un téléphone sur le même réseau, avec `--host 0.0.0.0`) :
 
 ```bash
 uvicorn shopbot.api:app --reload
@@ -158,7 +158,7 @@ Avec Docker :
 docker compose up --build
 ```
 
-## 🧪 Tests et évaluation
+## Tests et évaluation
 
 Les tests unitaires n'ont besoin ni de réseau ni de clé :
 
@@ -182,7 +182,7 @@ Les **tests** vérifient que *notre code* fait ce qu'on attend. L'**évaluation*
 *le LLM* se comporte bien. Elle donne un score, à relancer à chaque changement de prompt ou de
 modèle.
 
-## 🔌 API
+## API
 
 | Méthode | Route | Rôle |
 |---|---|---|
@@ -200,7 +200,7 @@ curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
 
 Documentation interactive : http://localhost:8000/docs
 
-## 📁 Structure
+## Structure
 
 ```
 shopbot/
@@ -218,12 +218,12 @@ shopbot/
 │   └── static/index.html
 ├── tests/              # 59 tests, avec un faux modèle LangChain
 ├── docs/
-│   ├── ARCHITECTURE.md # les choix techniques expliqués
-│   └── MISSIONS.md     # le parcours d'apprentissage en 8 missions
+│   ├── ARCHITECTURE.md # architecture et choix techniques
+│   └── demo.png
 └── Dockerfile · docker-compose.yml · Makefile · .github/workflows/ci.yml
 ```
 
-## 🗺️ Feuille de route
+## Feuille de route
 
 - [x] Agent LangGraph avec outils, mémoire et streaming
 - [x] Docker et CI
@@ -236,6 +236,6 @@ shopbot/
 - [x] Fiches produits cliquables dans l'interface
 - [ ] Paiement et création de commande
 
-## 📜 Licence
+## Licence
 
 MIT

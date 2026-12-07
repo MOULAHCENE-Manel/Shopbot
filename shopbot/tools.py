@@ -1,21 +1,4 @@
-"""Les outils de l'agent, au format LangChain (`@tool`).
-
-Le LLM ne touche jamais à la base de données. Il lit le nom, la description
-et le schéma de chaque outil, puis décide lequel appeler avec quels arguments.
-LangGraph exécute l'outil (ToolNode) et renvoie le résultat au LLM.
-
-| Outil                 | Recherche          | Exemple                                  |
-|-----------------------|--------------------|------------------------------------------|
-| chercher_produits     | SQL (filtre exact) | baskets blanches, 38, moins de 80 €      |
-| chercher_par_besoin  | vectorielle (RAG)  | des chaussures confortables pour l'été   |
-| disponibilites        | SQL                | la Stan Classic existe en 39 ?           |
-| statut_commande       | SQL sécurisé       | où en est ma commande 1042 ?             |
-| ajouter_au_panier     | écriture SQL       | je prends la Stan Classic en 38          |
-| voir_panier           | SQL                | qu'est-ce que j'ai dans mon panier ?     |
-
-ajouter_au_panier n'écrit rien tant que le client n'a pas cliqué sur « Oui » :
-le graphe se met en pause juste avant (voir le nœud « confirmation » dans graph.py).
-"""
+"""Outils LangChain de l'agent : recherche catalogue, suivi de commande et panier."""
 
 from __future__ import annotations
 
@@ -32,7 +15,7 @@ from shopbot.search import TfidfIndex, normalize
 
 BOUTIQUE_URL = "https://lafoulee.example"
 
-# Le client écrit « blanches », « sneakers »… la base contient « blanc », « baskets ».
+# Normalisation des saisies vers les valeurs du catalogue.
 COULEURS = {
     "blanche": "blanc", "blanches": "blanc", "blancs": "blanc",
     "noire": "noir", "noires": "noir", "noirs": "noir",
@@ -61,13 +44,10 @@ def _produit(row) -> dict[str, Any]:
         "id": row["id"], "nom": row["nom"], "marque": row["marque"], "type": row["type"],
         "couleur": row["couleur"], "pointure": row["taille"], "prix": row["prix"],
         "en_stock": row["stock"] > 0,
-        "lien": f"{BOUTIQUE_URL}/produit/{row['id']}",   # là où le client ajoute au panier
+        "lien": f"{BOUTIQUE_URL}/produit/{row['id']}",
     }
 
 
-# --------------------------------------------------------------------------- #
-# 1. Recherche par critères précis (SQL)                                      #
-# --------------------------------------------------------------------------- #
 class CriteresProduits(BaseModel):
     type: str | None = Field(None, description="Type de chaussure : baskets, running, bottines, sandales ou escarpins")
     marque: str | None = Field(None, description="Marque demandée par le client, ex. Adelis")
@@ -97,7 +77,7 @@ def chercher_produits(
 
     t = _canon(type, TYPES)
     if t and t not in types:
-        if t in marques_min and not marque:   # le LLM a mis la marque dans « type »
+        if t in marques_min and not marque:   # marque passée dans « type »
             marque, t = t, None
         else:
             remarques.append(f"Type « {type} » inconnu, ignoré. Types vendus : {', '.join(types)}.")
@@ -110,14 +90,13 @@ def chercher_produits(
                         "Propose au client une alternative avec les autres critères.",
         }
 
-    # Le filtre « stock > 0 » est dans le SQL, pas seulement dans le prompt :
-    # on ne peut pas recommander ce qu'on ne peut pas vendre.
+    # Le stock est filtré en SQL, indépendamment du prompt.
     clauses, params = ["stock > 0"], []
     if t:
         clauses.append("type = ?"); params.append(t)
     if m:
         clauses.append("marque = ?"); params.append(m)
-    proches_sql, proches_params = " AND ".join(clauses), list(params)   # même type et même marque
+    proches_sql, proches_params = " AND ".join(clauses), list(params)   # critères conservés pour les alternatives
     if c := _canon(couleur, COULEURS):
         clauses.append("couleur = ?"); params.append(c)
     if taille is not None:
@@ -125,14 +104,13 @@ def chercher_produits(
     if prix_max is not None:
         clauses.append("prix <= ?"); params.append(float(prix_max))
 
-    # Requête paramétrée (les « ? ») : le texte du client n'est jamais collé dans le SQL.
+    # Requête paramétrée : aucune valeur utilisateur n'est interpolée dans le SQL.
     sql = f"SELECT * FROM produits WHERE {' AND '.join(clauses)} ORDER BY prix LIMIT 10"
     with get_connection() as conn:
         rows = conn.execute(sql, params).fetchall()
     resultat: dict[str, Any] = {"nombre_resultats": len(rows), "produits": [_produit(r) for r in rows]}
     if not rows:
-        # Plutôt que de laisser le LLM chercher à l'aveugle (et tourner en boucle),
-        # on lui dit directement ce qui existe : il peut répondre en une seule étape.
+        # Sans résultat, on renvoie les alternatives disponibles pour éviter des recherches en boucle.
         with get_connection() as conn:
             proches = conn.execute(
                 f"SELECT * FROM produits WHERE {proches_sql} ORDER BY prix", proches_params
@@ -153,9 +131,6 @@ def chercher_produits(
     return resultat
 
 
-# --------------------------------------------------------------------------- #
-# 2. Recherche par besoin (RAG)                                               #
-# --------------------------------------------------------------------------- #
 @lru_cache(maxsize=1)
 def _index() -> tuple[TfidfIndex, dict[int, Any]]:
     with get_connection() as conn:
@@ -178,7 +153,7 @@ def chercher_par_besoin(description: str, taille: int | None = None, prix_max: f
     resultats, vus = [], set()
     for doc_id, score in index.search(description, k=len(rows)):
         r = rows[doc_id]
-        # La similarité classe ; les chiffres restent filtrés exactement.
+        # Classement par similarité, filtres exacts sur la pointure, le prix et le stock.
         if r["stock"] <= 0 or (taille is not None and r["taille"] != int(taille)):
             continue
         if prix_max is not None and r["prix"] > float(prix_max):
@@ -192,9 +167,6 @@ def chercher_par_besoin(description: str, taille: int | None = None, prix_max: f
     return {"nombre_resultats": len(resultats), "produits": resultats}
 
 
-# --------------------------------------------------------------------------- #
-# 3. Disponibilités d'un modèle                                               #
-# --------------------------------------------------------------------------- #
 @tool
 def disponibilites(nom_modele: str) -> dict[str, Any]:
     """Liste les pointures et couleurs disponibles pour un modèle précis
@@ -220,9 +192,6 @@ def disponibilites(nom_modele: str) -> dict[str, Any]:
     }
 
 
-# --------------------------------------------------------------------------- #
-# 4. Suivi de commande (sécurisé)                                             #
-# --------------------------------------------------------------------------- #
 @tool
 def statut_commande(numero_commande: int, email: str) -> dict[str, Any]:
     """Donne le statut et le suivi d'une commande. Il faut le numéro ET l'email du client :
@@ -244,8 +213,7 @@ def statut_commande(numero_commande: int, email: str) -> dict[str, Any]:
             (int(numero_commande),),
         ).fetchone()
 
-    # Même réponse que la commande n'existe pas ou que l'email soit faux :
-    # on ne laisse pas deviner quels numéros existent.
+    # Réponse identique si la commande n'existe pas ou si l'email ne correspond pas.
     if row is None or row["email"].lower() != (email or "").strip().lower():
         return {"erreur": "Aucune commande ne correspond à ce numéro et cet email."}
 
@@ -255,11 +223,8 @@ def statut_commande(numero_commande: int, email: str) -> dict[str, Any]:
     return data
 
 
-# --------------------------------------------------------------------------- #
-# 5. Panier (avec confirmation du client)                                     #
-# --------------------------------------------------------------------------- #
 def _panier_id(config: RunnableConfig) -> str:
-    # Le panier est celui de la conversation : le LLM ne peut pas choisir le panier d'un autre.
+    # Le panier est lié à la conversation, il n'est jamais choisi par le LLM.
     return config["configurable"]["thread_id"]
 
 
