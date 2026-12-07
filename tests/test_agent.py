@@ -77,8 +77,37 @@ def test_plusieurs_outils_en_parallele(fake_llm):
 
 
 def test_streaming(fake_llm):
-    llm = fake_llm([("recherche_semantique", {"description": "mariage"})], "Je vous conseille la Gala.")
+    llm = fake_llm([("chercher_par_besoin", {"description": "mariage"})], "Je vous conseille la Gala.")
     evenements = list(ShopBot(llm=llm).stream("chaussures pour un mariage"))
-    assert evenements[0] == {"type": "outil", "nom": "recherche_semantique", "arguments": {"description": "mariage"}}
+    assert evenements[0] == {"type": "outil", "nom": "chercher_par_besoin", "arguments": {"description": "mariage"}}
     texte = "".join(e["contenu"] for e in evenements if e["type"] == "texte")
     assert texte == "Je vous conseille la Gala."
+
+
+def test_nom_d_outil_invente_on_reessaie(fake_llm):
+    """Cas réel avec gpt-oss : le modèle a appelé « research_semantique », Groq a refusé la requête."""
+    llm = fake_llm("Voici la Stan Classic en 36 !")
+    appels = {"n": 0}
+    original = llm._generate
+
+    def capricieux(messages, **kwargs):
+        appels["n"] += 1
+        if appels["n"] == 1:
+            raise ValueError("Tool call validation failed: attempted to call tool 'research_semantique' "
+                             "which was not in request.tools")
+        return original(messages, **kwargs)
+
+    object.__setattr__(llm, "_generate", capricieux)
+    rep = ShopBot(llm=llm).repondre("une paire blanche en 36")
+    assert rep.texte == "Voici la Stan Classic en 36 !"
+    rappel = llm.recus[-1][-1]
+    assert isinstance(rappel, SystemMessage) and "chercher_par_besoin" in rappel.content
+
+
+def test_autre_erreur_pas_de_nouvelle_tentative(fake_llm):
+    import pytest
+
+    llm = fake_llm("jamais")
+    object.__setattr__(llm, "_generate", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("réseau")))
+    with pytest.raises(ConnectionError):
+        ShopBot(llm=llm).repondre("salut")

@@ -1,6 +1,6 @@
 import json
 
-from shopbot.tools import TOOLS, chercher_produits, disponibilites, recherche_semantique, statut_commande
+from shopbot.tools import TOOLS, chercher_par_besoin, chercher_produits, disponibilites, statut_commande
 
 
 def noms(resultat):
@@ -30,31 +30,55 @@ class TestChercherProduits:
         prix = [p["prix"] for p in chercher_produits.invoke({"taille": 38})["produits"]]
         assert prix == sorted(prix)
 
+    def test_marque(self):
+        r = chercher_produits.invoke({"marque": "adelis", "couleur": "blanc", "taille": 36})
+        assert noms(r) == {"Stan Classic"}
+
+    def test_marque_non_vendue(self):
+        # Le cas réel : « une paire blanche en 36, moins de 80 €, Nike ».
+        r = chercher_produits.invoke({"marque": "Nike", "couleur": "blanche", "taille": 36, "prix_max": 80})
+        assert r["nombre_resultats"] == 0
+        assert "Nike" in r["remarque"] and "Adelis" in r["remarque"]
+
+    def test_marque_mise_dans_type(self):
+        # Le LLM a mis la marque dans « type » : on la remet à sa place.
+        r = chercher_produits.invoke({"type": "Plume", "couleur": "blanc", "taille": 36})
+        assert noms(r) == {"Canvas Low"}
+
+    def test_type_inconnu_ignore_avec_remarque(self):
+        r = chercher_produits.invoke({"type": "Nike", "couleur": "blanc", "taille": 36, "prix_max": 80})
+        assert noms(r) == {"Stan Classic", "Canvas Low"}  # Cloud Walk 36 est en rupture
+        assert "Nike" in r["remarque"]
+
+    def test_aucun_resultat_suggere_d_assouplir(self):
+        r = chercher_produits.invoke({"couleur": "rouge", "taille": 36})
+        assert r["nombre_resultats"] == 0 and "assouplissant" in r["remarque"]
+
     def test_injection_sql_sans_effet(self):
         assert chercher_produits.invoke({"couleur": "blanc' OR '1'='1"})["nombre_resultats"] == 0
 
 
 class TestRechercheSemantique:
     def test_confort(self):
-        r = recherche_semantique.invoke({"description": "des chaussures confortables pour marcher toute la journée"})
+        r = chercher_par_besoin.invoke({"description": "des chaussures confortables pour marcher toute la journée"})
         assert r["produits"][0]["nom"] == "Cloud Walk"
 
     def test_mariage(self):
-        assert recherche_semantique.invoke({"description": "pour un mariage"})["produits"][0]["nom"] == "Gala"
+        assert chercher_par_besoin.invoke({"description": "pour un mariage"})["produits"][0]["nom"] == "Gala"
 
     def test_filtres_exacts(self):
-        r = recherche_semantique.invoke({"description": "chaussure pour l'été", "prix_max": 40})
+        r = chercher_par_besoin.invoke({"description": "chaussure pour l'été", "prix_max": 40})
         assert r["produits"] and all(p["prix"] <= 40 for p in r["produits"])
 
     def test_pas_de_rupture(self):
-        assert "Snow Warm" not in noms(recherche_semantique.invoke({"description": "bottine pour la neige"}))
+        assert "Snow Warm" not in noms(chercher_par_besoin.invoke({"description": "bottine pour la neige"}))
 
 
 class TestDisponibilites:
     def test_declinaisons(self):
         r = disponibilites.invoke({"nom_modele": "stan classic"})
         tailles = {d["pointure"]: d["en_stock"] for d in r["declinaisons"]}
-        assert tailles == {38: True, 39: False}
+        assert tailles == {36: True, 38: True, 39: False}
 
     def test_stock_faible(self):
         r = disponibilites.invoke({"nom_modele": "Marathon"})

@@ -85,6 +85,15 @@ PRODUITS = [
      "Escarpin à talon 8 cm en cuir verni, pour les soirées, mariages et occasions habillées."),
     ("Office Soft", "escarpins", "Solea", "rouge", 37, 85.00, 3,
      "Escarpin à petit talon confortable, idéal pour le bureau et les longues journées debout."),
+    # Ajoutés à la fin pour ne pas décaler les identifiants utilisés par les commandes.
+    ("Stan Classic", "baskets", "Adelis", "blanc", 36, 69.90, 6,
+     "Basket en cuir blanc minimaliste, semelle plate, idéale au quotidien et facile à assortir."),
+    ("Canvas Low", "baskets", "Plume", "blanc", 36, 39.90, 2,
+     "Basket basse en toile respirante, parfaite pour l'été, lavable en machine."),
+    ("Cloud Walk", "baskets", "Nuvia", "blanc", 36, 79.00, 0,
+     "Basket ultra légère avec semelle à mémoire de forme, très confortable pour marcher toute la journée."),
+    ("Riviera", "sandales", "Solea", "beige", 36, 45.00, 4,
+     "Sandale plate en cuir tressé, légère et fraîche pour la plage et les vacances d'été."),
 ]
 
 CLIENTS = [

@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, trim_messages
@@ -30,6 +32,16 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from shopbot.config import settings
 from shopbot.prompts import SYSTEM_PROMPT
 from shopbot.tools import TOOLS
+
+log = logging.getLogger(__name__)
+NOMS_OUTILS = ", ".join(t.name for t in TOOLS)
+MAX_TENTATIVES = 3
+
+
+def _outil_invalide(exc: Exception) -> bool:
+    """Le fournisseur a refusé un appel d'outil mal formé (nom inventé, JSON cassé…)."""
+    texte = str(exc).lower()
+    return "tool call validation failed" in texte or "tool_use_failed" in texte
 
 
 def creer_llm() -> BaseChatModel:
@@ -51,8 +63,21 @@ def construire_graphe(
             max_tokens=settings.max_history,
             start_on="human",              # ne jamais commencer par un résultat d'outil orphelin
         )
-        reponse = llm_avec_outils.invoke([SystemMessage(SYSTEM_PROMPT), *historique])
-        return {"messages": [reponse]}
+        messages = [SystemMessage(SYSTEM_PROMPT), *historique]
+
+        # Les modèles se trompent parfois de nom d'outil (« research_semantique »…).
+        # Le fournisseur refuse alors la requête : on rappelle les noms exacts et on réessaie.
+        for tentative in range(1, MAX_TENTATIVES + 1):
+            try:
+                return {"messages": [llm_avec_outils.invoke(messages)]}
+            except Exception as exc:
+                if not _outil_invalide(exc) or tentative == MAX_TENTATIVES:
+                    raise
+                log.warning("Appel d'outil invalide (tentative %d) : %s", tentative, exc)
+                messages = [*messages, SystemMessage(
+                    f"Ton appel d'outil précédent était invalide. Les seuls outils qui existent sont : "
+                    f"{NOMS_OUTILS}. Utilise exactement l'un de ces noms, ou réponds directement."
+                )]
 
     graphe = StateGraph(MessagesState)
     graphe.add_node("agent", agent)

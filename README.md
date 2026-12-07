@@ -53,15 +53,15 @@ flowchart LR
 
     A <-.-> LLM[(LLM gratuit<br/>Groq · Gemini · Ollama)]
     G <-.->|historique par thread_id| M[(Checkpointer<br/>mémoire)]
-    T --> T1[chercher_produits] & T2[recherche_semantique] & T3[disponibilites] & T4[statut_commande]
+    T --> T1[chercher_produits] & T2[chercher_par_besoin] & T3[disponibilites] & T4[statut_commande]
     T1 & T3 & T4 -->|SQL paramétré| DB[(SQLite)]
     T2 -->|TF-IDF + cosinus| DB
 ```
 
 | Outil LangChain (`@tool`) | Recherche | Exemple |
 |---|---|---|
-| `chercher_produits(type, taille, prix_max, couleur)` | **SQL**, filtre exact | « baskets blanches, 38, moins de 80 € » |
-| `recherche_semantique(description, taille?, prix_max?)` | **vectorielle** (RAG) | « confortables pour marcher toute la journée » |
+| `chercher_produits(type, marque, taille, prix_max, couleur)` | **SQL**, filtre exact | « baskets blanches, 38, moins de 80 € » |
+| `chercher_par_besoin(description, taille?, prix_max?)` | **vectorielle** (RAG) | « confortables pour marcher toute la journée » |
 | `disponibilites(nom_modele)` | SQL | « la Stan Classic existe en 39 ? » |
 | `statut_commande(numero_commande, email)` | SQL **sécurisé** | « où en est ma commande 1042 ? » |
 
@@ -92,8 +92,8 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - `recursion_limit` : pas de boucle infinie, donc pas de facture infinie.
 
 **Qualité**
-- 30 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
-- Une évaluation du comportement en 10 scénarios avec le vrai LLM.
+- 37 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
+- Une évaluation du comportement en 11 scénarios avec le vrai LLM.
 - Ruff, CI GitHub Actions, Docker.
 
 ## 🚀 Démarrage
@@ -154,7 +154,7 @@ Les tests unitaires n'ont besoin ni de réseau ni de clé :
 pytest -v
 ```
 
-L'évaluation joue 10 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
+L'évaluation joue 11 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
 
 ```bash
 python -m shopbot.evaluate -v
@@ -202,7 +202,7 @@ shopbot/
 │   ├── evaluate.py     # évaluation avec le vrai LLM
 │   ├── config.py       # configuration par variables d'environnement
 │   └── static/index.html
-├── tests/              # 30 tests, avec un faux modèle LangChain
+├── tests/              # 37 tests, avec un faux modèle LangChain
 ├── docs/
 │   ├── ARCHITECTURE.md # les choix techniques expliqués
 │   └── MISSIONS.md     # le parcours d'apprentissage en 8 missions

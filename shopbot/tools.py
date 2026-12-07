@@ -7,7 +7,7 @@ LangGraph exécute l'outil (ToolNode) et renvoie le résultat au LLM.
 | Outil                 | Recherche          | Exemple                                  |
 |-----------------------|--------------------|------------------------------------------|
 | chercher_produits     | SQL (filtre exact) | baskets blanches, 38, moins de 80 €      |
-| recherche_semantique  | vectorielle (RAG)  | des chaussures confortables pour l'été   |
+| chercher_par_besoin  | vectorielle (RAG)  | des chaussures confortables pour l'été   |
 | disponibilites        | SQL                | la Stan Classic existe en 39 ?           |
 | statut_commande       | SQL sécurisé       | où en est ma commande 1042 ?             |
 """
@@ -59,26 +59,54 @@ def _produit(row) -> dict[str, Any]:
 # 1. Recherche par critères précis (SQL)                                      #
 # --------------------------------------------------------------------------- #
 class CriteresProduits(BaseModel):
-    type: str | None = Field(None, description="baskets, running, bottines, sandales ou escarpins")
+    type: str | None = Field(None, description="Type de chaussure : baskets, running, bottines, sandales ou escarpins")
+    marque: str | None = Field(None, description="Marque demandée par le client, ex. Adelis")
     taille: int | None = Field(None, description="Pointure européenne, ex. 38")
     prix_max: float | None = Field(None, description="Prix maximum en euros")
     couleur: str | None = Field(None, description="Couleur, ex. blanc, noir, beige")
 
 
+def _valeurs(colonne: str) -> list[str]:
+    with get_connection() as conn:
+        return [r[0] for r in conn.execute(f"SELECT DISTINCT {colonne} FROM produits ORDER BY 1")]
+
+
 @tool(args_schema=CriteresProduits)
 def chercher_produits(
     type: str | None = None,
+    marque: str | None = None,
     taille: int | None = None,
     prix_max: float | None = None,
     couleur: str | None = None,
 ) -> dict[str, Any]:
-    """Cherche des chaussures en stock avec des critères PRÉCIS (type, pointure, prix max, couleur).
-    À utiliser dès que le client donne un prix, une pointure ou une couleur."""
+    """Cherche des chaussures en stock avec des critères PRÉCIS (type, marque, pointure, prix max, couleur).
+    À utiliser dès que le client donne un prix, une pointure, une couleur ou une marque."""
+    remarques = []
+    types, marques = _valeurs("type"), _valeurs("marque")
+    marques_min = {m.lower(): m for m in marques}
+
+    t = _canon(type, TYPES)
+    if t and t not in types:
+        if t in marques_min and not marque:   # le LLM a mis la marque dans « type »
+            marque, t = t, None
+        else:
+            remarques.append(f"Type « {type} » inconnu, ignoré. Types vendus : {', '.join(types)}.")
+            t = None
+    m = marques_min.get(marque.strip().lower()) if marque else None
+    if marque and m is None:
+        return {
+            "nombre_resultats": 0, "produits": [],
+            "remarque": f"La boutique ne vend pas la marque « {marque} ». Marques vendues : {', '.join(marques)}. "
+                        "Propose au client une alternative avec les autres critères.",
+        }
+
     # Le filtre « stock > 0 » est dans le SQL, pas seulement dans le prompt :
     # on ne peut pas recommander ce qu'on ne peut pas vendre.
     clauses, params = ["stock > 0"], []
-    if t := _canon(type, TYPES):
+    if t:
         clauses.append("type = ?"); params.append(t)
+    if m:
+        clauses.append("marque = ?"); params.append(m)
     if c := _canon(couleur, COULEURS):
         clauses.append("couleur = ?"); params.append(c)
     if taille is not None:
@@ -90,7 +118,13 @@ def chercher_produits(
     sql = f"SELECT * FROM produits WHERE {' AND '.join(clauses)} ORDER BY prix LIMIT 10"
     with get_connection() as conn:
         rows = conn.execute(sql, params).fetchall()
-    return {"nombre_resultats": len(rows), "produits": [_produit(r) for r in rows]}
+    resultat: dict[str, Any] = {"nombre_resultats": len(rows), "produits": [_produit(r) for r in rows]}
+    if not rows:
+        remarques.append("Aucun produit ne correspond. Relance une recherche en assouplissant un critère "
+                         "(pointure voisine, autre couleur, budget un peu plus haut) pour proposer une alternative.")
+    if remarques:
+        resultat["remarque"] = " ".join(remarques)
+    return resultat
 
 
 # --------------------------------------------------------------------------- #
@@ -105,7 +139,7 @@ def _index() -> tuple[TfidfIndex, dict[int, Any]]:
 
 
 @tool
-def recherche_semantique(description: str, taille: int | None = None, prix_max: float | None = None) -> dict[str, Any]:
+def chercher_par_besoin(description: str, taille: int | None = None, prix_max: float | None = None) -> dict[str, Any]:
     """Trouve des chaussures à partir d'un besoin ou d'un usage décrit avec des mots
     (« confortables pour marcher toute la journée », « pour un mariage », « pour la neige »).
 
@@ -195,4 +229,4 @@ def statut_commande(numero_commande: int, email: str) -> dict[str, Any]:
     return data
 
 
-TOOLS = [chercher_produits, recherche_semantique, disponibilites, statut_commande]
+TOOLS = [chercher_produits, chercher_par_besoin, disponibilites, statut_commande]

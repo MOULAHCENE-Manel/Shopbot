@@ -63,7 +63,7 @@ le checkpointer lui a renvoyé tout l'historique.
 | Données qui changent vite (stock, statut) | ✅ lues en direct | ⚠️ index à reconstruire |
 
 **Décision** : les deux, sous forme d'outils séparés, et le LLM choisit. Dans
-`recherche_semantique`, la similarité sert à *classer*, mais la pointure, le prix et le stock
+`chercher_par_besoin`, la similarité sert à *classer*, mais la pointure, le prix et le stock
 restent filtrés exactement.
 
 **Pourquoi TF-IDF et pas des embeddings ?** Zéro dépendance et zéro clé API en plus. Les
@@ -111,7 +111,7 @@ lui-même l'identité.
   et rejoue un scénario écrit à l'avance. On teste *notre* code : le graphe, la mémoire, le
   raccourcissement de l'historique, le streaming, l'API. C'est rapide, gratuit et déterministe.
   Ces tests tournent en CI.
-- **Évaluation** : 10 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
+- **Évaluation** : 11 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
   mesure un score (objectif : au moins 80 %) et on compare les modèles entre eux.
 
 ## 7. Ce qui changerait en production

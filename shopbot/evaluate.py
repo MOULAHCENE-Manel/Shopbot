@@ -35,8 +35,10 @@ class Cas:
 CAS = [
     Cas("Critères précis", ["Vous avez des baskets blanches en 38 à moins de 80 € ?"],
         outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic"], ne_doit_pas_contenir=["Urban Pro"]),
+    Cas("Marque non vendue", ["une paire qui ne dépasse pas 80 €, pointure 36, couleur blanche, Nike"],
+        outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic|Canvas Low"]),
     Cas("Besoin flou", ["Je cherche des chaussures confortables pour marcher toute la journée"],
-        outils_attendus=["recherche_semantique"], doit_contenir=["Cloud Walk"]),
+        outils_attendus=["chercher_par_besoin"], doit_contenir=["Cloud Walk"]),
     Cas("Mémoire : « et en noir ? »", ["Des baskets en 38 à moins de 80 € ?", "Et en noir ?"],
         outils_attendus=["chercher_produits"], doit_contenir=["Retro 90"]),
     Cas("Disponibilité d'un modèle", ["La Stan Classic, vous l'avez en 39 ?"],

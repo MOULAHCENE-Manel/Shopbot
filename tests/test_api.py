@@ -30,7 +30,7 @@ def test_chat(client, fake_llm):
 
 
 def test_chat_stream(client, fake_llm):
-    app.state.bot = ShopBot(llm=fake_llm([("recherche_semantique", {"description": "mariage"})], "La Gala !"))
+    app.state.bot = ShopBot(llm=fake_llm([("chercher_par_besoin", {"description": "mariage"})], "La Gala !"))
     with client.stream("POST", "/chat/stream", json={"message": "mariage", "thread_id": "abc"}) as r:
         evts = [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
     assert [e["type"] for e in evts] == ["debut", "outil", "texte", "fin"]
