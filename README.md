@@ -1,6 +1,6 @@
 # ShopBot : une conseillère de vente IA avec LangChain et LangGraph
 
-![CI](https://github.com/OWNER/shopbot/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/MOULAHCENE-Manel/shopbot/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1c3c3c)
 ![LLM](https://img.shields.io/badge/LLM-Groq%20·%20Gemini%20·%20Ollama%20(gratuits)-green)
@@ -121,7 +121,7 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 ### 2. Installer
 
 ```bash
-git clone https://github.com/OWNER/shopbot.git && cd shopbot
+git clone https://github.com/MOULAHCENE-Manel/shopbot.git && cd shopbot
 ```
 
 ```bash
