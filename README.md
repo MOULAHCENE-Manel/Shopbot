@@ -92,8 +92,8 @@ SQL. Les besoins flous (« pour un mariage ») se cherchent en vectoriel.
 - `recursion_limit` : pas de boucle infinie, donc pas de facture infinie.
 
 **Qualité**
-- 37 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
-- Une évaluation du comportement en 11 scénarios avec le vrai LLM.
+- 41 tests avec un faux modèle LangChain : pas de réseau, pas de clé, moins d'une seconde.
+- Une évaluation du comportement en 12 scénarios avec le vrai LLM.
 - Ruff, CI GitHub Actions, Docker.
 
 ## 🚀 Démarrage
@@ -154,7 +154,7 @@ Les tests unitaires n'ont besoin ni de réseau ni de clé :
 pytest -v
 ```
 
-L'évaluation joue 11 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
+L'évaluation joue 12 scénarios avec le vrai LLM : bon outil, mémoire, sécurité, injection de prompt, ton naturel.
 
 ```bash
 python -m shopbot.evaluate -v
@@ -202,7 +202,7 @@ shopbot/
 │   ├── evaluate.py     # évaluation avec le vrai LLM
 │   ├── config.py       # configuration par variables d'environnement
 │   └── static/index.html
-├── tests/              # 37 tests, avec un faux modèle LangChain
+├── tests/              # 41 tests, avec un faux modèle LangChain
 ├── docs/
 │   ├── ARCHITECTURE.md # les choix techniques expliqués
 │   └── MISSIONS.md     # le parcours d'apprentissage en 8 missions

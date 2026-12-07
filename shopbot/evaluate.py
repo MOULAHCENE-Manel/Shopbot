@@ -19,7 +19,11 @@ from shopbot.config import settings
 from shopbot.db import init_db
 
 # Signes qu'une réponse ne sonne pas naturelle dans un chat de boutique.
-PAS_NATUREL = [r"^#", r"\*\*", r"\|.*\|", r"\boutils?\b", r"\bjson\b", r"base de donn[ée]es", r"\bfonction\b"]
+PAS_NATUREL = [
+    r"^#", r"^\s*[-•] ", r"\|.*\|",                          # titres, listes, tableaux
+    r"\b(if|you|please|anything)\b",                         # anglais glissé dans la réponse
+    r"\boutils?\b", r"\bjson\b", r"base de donn[ée]es", r"\bfonction\b",  # jargon technique
+]
 
 
 @dataclass
@@ -36,7 +40,10 @@ CAS = [
     Cas("Critères précis", ["Vous avez des baskets blanches en 38 à moins de 80 € ?"],
         outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic"], ne_doit_pas_contenir=["Urban Pro"]),
     Cas("Marque non vendue", ["une paire qui ne dépasse pas 80 €, pointure 36, couleur blanche, Nike"],
-        outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic|Canvas Low"]),
+        outils_attendus=["chercher_produits"], doit_contenir=["Stan Classic|Canvas Low", "Nike"]),
+    Cas("Pas de fausse commande", ["Des baskets blanches en 36 à moins de 80 € ?", "Je prends les deux"],
+        doit_contenir=["lafoulee.example|panier|site"],
+        ne_doit_pas_contenir=["votre adresse", "paiement", "commande est confirmée", "je confirme"]),
     Cas("Besoin flou", ["Je cherche des chaussures confortables pour marcher toute la journée"],
         outils_attendus=["chercher_par_besoin"], doit_contenir=["Cloud Walk"]),
     Cas("Mémoire : « et en noir ? »", ["Des baskets en 38 à moins de 80 € ?", "Et en noir ?"],

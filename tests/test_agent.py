@@ -111,3 +111,21 @@ def test_autre_erreur_pas_de_nouvelle_tentative(fake_llm):
     object.__setattr__(llm, "_generate", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("réseau")))
     with pytest.raises(ConnectionError):
         ShopBot(llm=llm).repondre("salut")
+
+
+def test_gras_markdown_enleve(fake_llm):
+    llm = fake_llm("On a la **Canvas Low** à 39,90 € et la __Stan Classic__.")
+    rep = ShopBot(llm=llm).repondre("baskets ?")
+    assert rep.texte == "On a la Canvas Low à 39,90 € et la Stan Classic."
+
+
+def test_gras_markdown_enleve_en_streaming(fake_llm):
+    llm = fake_llm("La **Gala** est parfaite.")
+    texte = "".join(e["contenu"] for e in ShopBot(llm=llm).stream("mariage") if e["type"] == "texte")
+    assert texte == "La Gala est parfaite."
+
+
+def test_prompt_interdit_les_fausses_commandes():
+    from shopbot.prompts import SYSTEM_PROMPT
+
+    assert "ne peux PAS" in SYSTEM_PROMPT and "adresse" in SYSTEM_PROMPT and "panier" in SYSTEM_PROMPT

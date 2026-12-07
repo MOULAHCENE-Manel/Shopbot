@@ -110,3 +110,9 @@ def test_schemas_lisibles_par_le_llm():
         assert len(t.description) > 40, t.name
         json.dumps(t.args)  # sérialisable
     assert set(statut_commande.args) == {"numero_commande", "email"}
+
+
+def test_chaque_produit_a_un_lien_vers_la_boutique():
+    # Léa ne peut pas passer commande : elle donne le lien pour ajouter au panier.
+    p = chercher_produits.invoke({"couleur": "blanc", "taille": 36})["produits"][0]
+    assert p["lien"] == f"https://lafoulee.example/produit/{p['id']}"

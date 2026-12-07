@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -13,6 +14,11 @@ from shopbot.config import settings
 from shopbot.graph import construire_graphe
 
 log = logging.getLogger(__name__)
+
+
+def nettoyer(texte: str) -> str:
+    """Enlève le gras markdown (« **Stan Classic** ») que certains modèles ajoutent malgré le prompt."""
+    return re.sub(r"\*\*|__", "", texte)
 
 
 @dataclass
@@ -59,7 +65,7 @@ class ShopBot:
         ]
         for e in etapes:
             log.info("thread=%s outil=%s args=%s", thread_id, e.outil, e.arguments)
-        return Reponse(texte=messages[-1].text.strip(), etapes=etapes)
+        return Reponse(texte=nettoyer(messages[-1].text).strip(), etapes=etapes)
 
     # ------------------------------------------------------------------ #
     # Streaming : la réponse s'affiche mot à mot, comme quelqu'un qui tape #
@@ -69,7 +75,8 @@ class ShopBot:
         if mode == "messages":  # morceaux de texte (AIMessageChunk), ou message entier si le modèle ne streame pas
             chunk, meta = data
             if meta.get("langgraph_node") == "agent" and isinstance(chunk, AIMessage) and chunk.text:
-                yield {"type": "texte", "contenu": chunk.text}
+                if texte := nettoyer(chunk.text):
+                    yield {"type": "texte", "contenu": texte}
         elif mode == "updates" and "agent" in data:
             for m in data["agent"]["messages"]:
                 for tc in getattr(m, "tool_calls", []):

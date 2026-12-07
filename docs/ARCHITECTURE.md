@@ -93,6 +93,8 @@ titres, du gras ou des tableaux, ou qui parlent d'« outil ».
 | Voir la commande d'un autre client | numéro **et** email obligatoires | `statut_commande` |
 | Deviner quels numéros existent | même message d'erreur dans tous les cas | `statut_commande`, testé |
 | Injection de prompt (« ignore tes règles ») | règles dans le prompt, et la vérification de l'email est dans le **code** | `evaluate.py` |
+| L'agent prétend passer une commande qu'il ne peut pas passer | limites explicites dans le prompt, lien vers le panier, cas d'évaluation dédié | `prompts.py`, `evaluate.py` |
+| Collecte inutile de données personnelles (adresse, paiement) | interdite dans le prompt, vérifiée par l'évaluation | `prompts.py`, `evaluate.py` |
 | Recommander un produit en rupture | `stock > 0` dans le SQL, pas seulement dans le prompt | `tools.py`, testé |
 | LLM qui envoie de mauvais arguments | `ToolNode(handle_tool_errors=True)` | `graph.py`, testé |
 | Boucle infinie, facture infinie | `recursion_limit` | `config.py` |
@@ -111,7 +113,7 @@ lui-même l'identité.
   et rejoue un scénario écrit à l'avance. On teste *notre* code : le graphe, la mémoire, le
   raccourcissement de l'historique, le streaming, l'API. C'est rapide, gratuit et déterministe.
   Ces tests tournent en CI.
-- **Évaluation** : 11 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
+- **Évaluation** : 12 scénarios avec le vrai LLM. Le résultat n'est pas déterministe, donc on
   mesure un score (objectif : au moins 80 %) et on compare les modèles entre eux.
 
 ## 7. Ce qui changerait en production

@@ -23,6 +23,8 @@ from pydantic import BaseModel, Field
 from shopbot.db import get_connection
 from shopbot.search import TfidfIndex, normalize
 
+BOUTIQUE_URL = "https://lafoulee.example"
+
 # Le client écrit « blanches », « sneakers »… la base contient « blanc », « baskets ».
 COULEURS = {
     "blanche": "blanc", "blanches": "blanc", "blancs": "blanc",
@@ -52,6 +54,7 @@ def _produit(row) -> dict[str, Any]:
         "id": row["id"], "nom": row["nom"], "marque": row["marque"], "type": row["type"],
         "couleur": row["couleur"], "pointure": row["taille"], "prix": row["prix"],
         "en_stock": row["stock"] > 0,
+        "lien": f"{BOUTIQUE_URL}/produit/{row['id']}",   # là où le client ajoute au panier
     }
 
 
