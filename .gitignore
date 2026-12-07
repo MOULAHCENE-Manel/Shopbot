@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Données locales (la base est recréée automatiquement)
+data/
+*.db
+
+# Secrets : JAMAIS sur GitHub (mission 4 !)
+.env
+
+# Système
+.DS_Store
+.idea/
+.vscode/
