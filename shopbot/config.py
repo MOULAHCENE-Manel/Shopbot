@@ -29,10 +29,10 @@ def _env(name: str, default: str) -> str:
 @dataclass(frozen=True)
 class Settings:
     # Format « fournisseur:modèle », compris par langchain.chat_models.init_chat_model :
-    #   groq:llama-3.3-70b-versatile        (gratuit, clé sur console.groq.com)
+    #   groq:openai/gpt-oss-120b            (gratuit, clé sur console.groq.com)
     #   google_genai:gemini-2.5-flash       (gratuit, clé sur aistudio.google.com)
     #   ollama:qwen2.5:7b                   (gratuit, en local)
-    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "groq:llama-3.3-70b-versatile"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "groq:openai/gpt-oss-120b"))
     llm_temperature: float = field(default_factory=lambda: float(_env("LLM_TEMPERATURE", "0.3")))
     db_path: str = field(default_factory=lambda: _env("SHOPBOT_DB", "data/shopbot.db"))
     # Nombre de messages gardés dans la fenêtre de contexte (coût et limites du palier gratuit).

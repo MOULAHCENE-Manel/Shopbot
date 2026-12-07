@@ -122,7 +122,7 @@ les arêtes du graphe LangGraph, le rôle du checkpointer, pourquoi le LLM ne to
 **Questions**
 1. Pourquoi le filtre `stock > 0` est-il dans le SQL et pas seulement dans le prompt ?
 2. Quelle différence entre un *test* et une *évaluation* ?
-3. Comment savoir si `llama-3.3-70b` est meilleur que `llama-3.1-8b-instant` pour ton agent ?
+3. Comment savoir si `gpt-oss-120b` est meilleur que `gpt-oss-20b` pour ton agent ?
 
 **Dans le code** : `evaluate.py`, la liste `etapes` renvoyée par l'API
 

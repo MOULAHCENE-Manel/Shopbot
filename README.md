@@ -163,7 +163,7 @@ python -m shopbot.evaluate -v
 Pour comparer deux modèles :
 
 ```bash
-LLM_MODEL=groq:llama-3.1-8b-instant python -m shopbot.evaluate
+LLM_MODEL=groq:openai/gpt-oss-20b python -m shopbot.evaluate
 ```
 
 Les **tests** vérifient que *notre code* fait ce qu'on attend. L'**évaluation** vérifie que
